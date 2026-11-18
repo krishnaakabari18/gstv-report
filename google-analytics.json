@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "gstv-news-api",
+  "private_key_id": "63ca4657322e82234db1861dac1278df156ad5b2",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC6AiK3IBCFUB8w\nxUXnFHYXkoQYvIAWRg7/o224piw2YtzuOsBvRm6QothkrEmazGNWLVq8INkbyYiY\nosT2MEIqbjCPe5aqktqc12vWmRZ2ezqDjpSrX6S7hbGsIogxhbJBg+YGIWGPAyfo\nG+5PRgO18HqscYZDMQpM3Sgtzv9C5xgSBhYJ/bTEAkzND+e1Hn99ux//X/CnfdmD\nznslEgURitgKZBStxNhyZ2hpHdU3BzIzDEUzcAh7RRuG1u64FszbakxRYgP5Eipt\nXwSQUel/e1PY0Mbb10OqaL5tfWFckjOgEtxq8Dqrh6Y3DNO4nrc+ojiEWN87gvrs\n5nnlABEPAgMBAAECggEAHF6SA+MYkfSf5TTZTf6xajP3ALzTPlJuHDBFXkm96YeX\nkaAVVINl/ppPrb8XNMxihDTDp3jNFC9fLYR5zOCcXtNShbfASYC/Zfd3I5JSujxe\nNs1qwF6EhfNEn2/e3Mq63sIqtZmmwwSktAJ6jM2taDTmyOFBrILQwttiMuZkyUOp\nylz9slQxC7CVwwAYBnICPE/FBqonbV2bYjGq+6QmYHx8qY4Sxrw6UpIxQMuHdgNa\nCtCSyldctv1QjrhZgXCuu+TpJHa5lNzAignVlRi4SeUnfT1/V7Nnma6WKbKumuNl\n7qLzZoqDrsJOBl8H16kHA3ogWB+4xS/mT6jU+oihHQKBgQD0cRTcQjUOwKy1ueWY\nv/nciuDuN4FBrPuZW+Um5Gvwcx8dTlnREf3gb5gX4yHyXdZ2C79AzZdOaSvWvbE3\nAFrnh7cOZ+cr/ugCSnJ+Qay/+2qYS8ZtYJEVMx7C0JRrOn1q+1IyEomDgeWzbawu\nFkflUDkmqnWfUogUYXMWU5ffxQKBgQDCzbrJcKf/O9sKTIambsjAIzg0qemeBfGG\nu8qDj9lXb5FpuWVk69NwrAmfqc6mTTpqKrEAe0EAssJQ/R2RQSxj1UcpB2+ZWtOr\nT6ulxdIWdTzdPt/YV9jZ2ygGpOrmcbuid/yVJui9TWmIH3gglxYR1Pl/aStwPcnN\nphiKk+oGwwKBgQDVX0xdQ7G60fcwnjfLkXBS0iur5Wl/4bax1KR/wY5zEpqLY1RF\nipX47pBt8Yc1YDIPUwu8TnoQKP/qcCUcJMQ1LKNfANWq8tSlA0VT7pIT9yvCCwsH\neO7L+ZaVaarUuva1hvHl4YaF88KFUGumwy44/kEU/mC0FT/RworKZ2fAHQKBgCio\n5jbLc9U7OhHhPS2Z6/7mmwGrAV8BYJM9uRxStwuf9tr5Xmd9LYnT7sJLoB1n+yxT\nstQl5cBuj052NmiuEMTZrFus+KcqpQmZvHsCWkJjwAtx5yjx1QpLywPwAjONQ5u6\nrZa4I1X3xXIrF1i+EFYyfM0SN4Xa77cj1vV9wBgfAoGAAc/A6fkmpB9AONLoCzZ7\n9ncHdnZhe3+TAekzme8Gad8wvEGthyM0YoQipqSTmxrdbIJctMIXVn04N92CYqxe\nNxo/OWbJzjQ6nusf7svfTdB3SmeLv3He1tRBAW20NvdP+p2AqYa/prrGg10exWLc\nhiyqgNGiML+XnlW7cVVHA6M=\n-----END PRIVATE KEY-----\n",
+  "client_email": "service-gstv@gstv-news-api.iam.gserviceaccount.com",
+  "client_id": "118365903836563570566",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/service-gstv%40gstv-news-api.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}
