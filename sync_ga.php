@@ -33,18 +33,22 @@ try {
 
     if ($result['success']) {
         echo json_encode([
-            'success'          => true,
-            'message'          => sprintf(
-                'Synced %s articles (%s daily data points, %s views) in %s seconds.',
+            'success'             => true,
+            'message'             => sprintf(
+                'Synced %s articles (%s daily data points, %s views) and %s web stories (%s views) in %s seconds.',
                 number_format($result['matched_articles']),
                 number_format($result['daily_records']),
                 number_format($result['total_views']),
+                number_format($result['matched_web_stories'] ?? 0),
+                number_format($result['web_story_views'] ?? 0),
                 $result['duration_seconds']
             ),
-            'matched_articles' => $result['matched_articles'],
-            'daily_records'    => $result['daily_records'],
-            'total_views'      => $result['total_views'],
-            'duration_seconds' => $result['duration_seconds'],
+            'matched_articles'    => $result['matched_articles'],
+            'daily_records'       => $result['daily_records'],
+            'total_views'         => $result['total_views'],
+            'matched_web_stories' => $result['matched_web_stories'] ?? 0,
+            'web_story_views'     => $result['web_story_views'] ?? 0,
+            'duration_seconds'    => $result['duration_seconds'],
         ], JSON_UNESCAPED_UNICODE);
     } else {
         http_response_code(500);

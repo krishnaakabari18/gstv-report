@@ -146,7 +146,7 @@ class GoogleAnalyticsService
             'Authorization: Bearer ' . $token,
             'Content-Type: application/json',
         ]);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
 
         $response = curl_exec($ch);
@@ -376,12 +376,164 @@ class GoogleAnalyticsService
             ];
         }
 
+        // Sync Web Stories GA4 views alongside articles
+        $wsResult = $this->syncWebStoryViewsToDatabase($pdo, $startDate, $endDate);
+
         return [
-            'success'          => true,
-            'matched_articles' => count($totalViews),
-            'daily_records'    => $dailyRecordsCount,
-            'total_views'      => $grandTotalViews,
-            'duration_seconds' => round(microtime(true) - $startTime, 2),
+            'success'             => true,
+            'matched_articles'    => count($totalViews),
+            'daily_records'       => $dailyRecordsCount,
+            'total_views'         => $grandTotalViews,
+            'matched_web_stories' => $wsResult['matched_web_stories'] ?? 0,
+            'web_story_views'     => $wsResult['total_views'] ?? 0,
+            'duration_seconds'    => round(microtime(true) - $startTime, 2),
+        ];
+    }
+
+    /**
+     * Ensure web_story_google_views table exists in MySQL
+     */
+    public function ensureWebStoryGoogleViewsTable(PDO $pdo): void
+    {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `web_story_google_views` (
+                `web_story_id` bigint unsigned NOT NULL,
+                `views` bigint unsigned NOT NULL DEFAULT '0',
+                `filled_at` timestamp NULL DEFAULT NULL,
+                `updated_at` timestamp NULL DEFAULT NULL,
+                PRIMARY KEY (`web_story_id`),
+                KEY `web_story_google_views_filled_at_index` (`filled_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    }
+
+    /**
+     * Synchronize Google Analytics views for published web stories into web_story_google_views
+     *
+     * @param PDO $pdo
+     * @param string $startDate
+     * @param string $endDate
+     * @param int $limit
+     * @return array{success: bool, matched_web_stories: int, total_views: int, error?: string}
+     */
+    public function syncWebStoryViewsToDatabase(
+        PDO $pdo,
+        string $startDate = '2026-10-01',
+        string $endDate = 'today',
+        int $limit = 10000
+    ): array {
+        $this->ensureWebStoryGoogleViewsTable($pdo);
+
+        if (!$this->isConfigured()) {
+            return [
+                'success' => false,
+                'error'   => 'Google Analytics credentials not configured.',
+                'matched_web_stories' => 0,
+                'total_views' => 0,
+            ];
+        }
+
+        // Load published web stories slug => id map
+        $stmt = $pdo->query("
+            SELECT id, slug 
+            FROM web_stories 
+            WHERE status = 'published' AND deleted_at IS NULL AND slug IS NOT NULL AND slug != ''
+        ");
+        $slugMap = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $slugKey = strtolower(trim((string)$row['slug']));
+            if ($slugKey !== '') {
+                $slugMap[$slugKey] = (int)$row['id'];
+            }
+        }
+
+        if (empty($slugMap)) {
+            return [
+                'success' => true,
+                'matched_web_stories' => 0,
+                'total_views' => 0,
+            ];
+        }
+
+        // Fetch GA4 pagePath views under /web-stories/
+        $body = [
+            'dateRanges' => [['startDate' => $startDate, 'endDate' => $endDate]],
+            'dimensions' => [['name' => 'pagePath']],
+            'dimensionFilter' => [
+                'filter' => [
+                    'fieldName' => 'pagePath',
+                    'stringFilter' => [
+                        'matchType' => 'CONTAINS',
+                        'value'     => '/web-stories/',
+                    ],
+                ],
+            ],
+            'metrics'  => [['name' => 'screenPageViews']],
+            'limit'    => $limit,
+            'orderBys' => [['metric' => ['metricName' => 'screenPageViews'], 'desc' => true]],
+        ];
+
+        $report = $this->runReport($body);
+        if (!$report || !isset($report['rows'])) {
+            return [
+                'success' => false,
+                'error'   => 'Failed to retrieve web story report data from GA4.',
+                'matched_web_stories' => 0,
+                'total_views' => 0,
+            ];
+        }
+
+        $totalViews = [];
+        $grandTotalViews = 0;
+
+        foreach ($report['rows'] as $row) {
+            $path  = trim((string)($row['dimensionValues'][0]['value'] ?? ''));
+            $views = (int)($row['metricValues'][0]['value'] ?? 0);
+            if ($views <= 0) {
+                continue;
+            }
+            if (preg_match('#/web-stories/([^/?&]+)#i', $path, $m)) {
+                $slugKey = strtolower(trim($m[1]));
+                if (isset($slugMap[$slugKey])) {
+                    $wsId = $slugMap[$slugKey];
+                    $totalViews[$wsId] = ($totalViews[$wsId] ?? 0) + $views;
+                    $grandTotalViews += $views;
+                }
+            }
+        }
+
+        if (!empty($totalViews)) {
+            $upsertStmt = $pdo->prepare("
+                INSERT INTO web_story_google_views (web_story_id, views, filled_at, updated_at)
+                VALUES (:id, :views, NOW(), NOW())
+                ON DUPLICATE KEY UPDATE views = GREATEST(views, :views2), updated_at = NOW()
+            ");
+
+            $pdo->beginTransaction();
+            try {
+                foreach ($totalViews as $wsId => $tot) {
+                    $upsertStmt->execute([
+                        ':id'     => $wsId,
+                        ':views'  => $tot,
+                        ':views2' => $tot,
+                    ]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                return [
+                    'success' => false,
+                    'error'   => 'Database error during web story GA sync: ' . $e->getMessage(),
+                    'matched_web_stories' => 0,
+                    'total_views' => 0,
+                ];
+            }
+        }
+
+        return [
+            'success'             => true,
+            'matched_web_stories' => count($totalViews),
+            'total_views'         => $grandTotalViews,
         ];
     }
 

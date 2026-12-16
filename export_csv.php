@@ -37,13 +37,17 @@ $out = fopen('php://output', 'w');
 // UTF-8 BOM for Microsoft Excel
 fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
 
+$writeCsv = static function ($handle, array $fields): void {
+    fputcsv($handle, $fields, ',', '"', '\\');
+};
+
 // CSV Header info
-fputcsv($out, ['GSTV Newsroom Report - Direct DB + Google Analytics Combined']);
-fputcsv($out, ['Date Range', $filters['start_date'] . ' to ' . $filters['end_date']]);
-fputcsv($out, ['GA Integration', 'Active via google-analytics.json (' . ($summary['ga_service_email'] ?? 'service account') . ')']);
-fputcsv($out, ['Generated At', date('Y-m-d H:i:s')]);
-fputcsv($out, ['Total Dates Selected', count($dates)]);
-fputcsv($out, []); // Blank line
+$writeCsv($out, ['GSTV Newsroom Report - Direct DB + Google Analytics Combined']);
+$writeCsv($out, ['Date Range', $filters['start_date'] . ' to ' . $filters['end_date']]);
+$writeCsv($out, ['GA Integration', 'Active via google-analytics.json (' . ($summary['ga_service_email'] ?? 'service account') . ')']);
+$writeCsv($out, ['Generated At', date('Y-m-d H:i:s')]);
+$writeCsv($out, ['Total Dates Selected', count($dates)]);
+$writeCsv($out, []); // Blank line
 
 // Build Column Headers
 $headers = [
@@ -60,6 +64,13 @@ $headers = [
     'Period Min Views',
     'Period Max Views',
     'Period Avg Views',
+    'Web Stories',
+    'WS Direct DB Views',
+    'WS Google Views',
+    'WS Total Views',
+    'WS Min Views',
+    'WS Max Views',
+    'All Total Views',
 ];
 
 // Add columns per date: Stories, DB Views, GA Views, Combined Views, Min Views, Max Views
@@ -71,9 +82,11 @@ foreach ($dates as $dStr => $dInfo) {
     $headers[] = $lbl . ' Combined Views';
     $headers[] = $lbl . ' Min Views';
     $headers[] = $lbl . ' Max Views';
+    $headers[] = $lbl . ' Web Stories';
+    $headers[] = $lbl . ' WS Total Views';
 }
 
-fputcsv($out, $headers);
+$writeCsv($out, $headers);
 
 // Data Rows
 $idx = 1;
@@ -92,18 +105,29 @@ foreach ($rows as $row) {
         $row['min_views'],
         $row['max_views'],
         $row['avg_views'],
+        $row['ws_count'] ?? 0,
+        $row['ws_db_views_total'] ?? 0,
+        $row['ws_ga_views_total'] ?? 0,
+        $row['ws_combined_views_total'] ?? 0,
+        $row['ws_min_views'] ?? 0,
+        $row['ws_max_views'] ?? 0,
+        $row['all_combined_views_total'] ?? $row['combined_views_total'],
     ];
 
     foreach ($dates as $dStr => $dInfo) {
         $d = $row['daily'][$dStr] ?? null;
-        if ($d && $d['stories'] > 0) {
+        if ($d && ($d['stories'] > 0 || ($d['ws_count'] ?? 0) > 0)) {
             $line[] = $d['stories'];
             $line[] = $d['db_views'];
             $line[] = $d['ga_views'];
             $line[] = $d['total_views'];
             $line[] = $d['min_views'];
             $line[] = $d['max_views'];
+            $line[] = $d['ws_count'] ?? 0;
+            $line[] = $d['ws_total_views'] ?? 0;
         } else {
+            $line[] = 0;
+            $line[] = 0;
             $line[] = 0;
             $line[] = 0;
             $line[] = 0;
@@ -113,7 +137,7 @@ foreach ($rows as $row) {
         }
     }
 
-    fputcsv($out, $line);
+    $writeCsv($out, $line);
 }
 
 // Grand Totals Row
@@ -131,6 +155,13 @@ $totalsLine = [
     $summary['overall_min_views'],
     $summary['overall_max_views'],
     $summary['overall_avg_views'],
+    $summary['total_web_stories'] ?? 0,
+    $summary['ws_db_views_total'] ?? 0,
+    $summary['ws_ga_views_total'] ?? 0,
+    $summary['ws_combined_views_total'] ?? 0,
+    $summary['ws_overall_min_views'] ?? 0,
+    $summary['ws_overall_max_views'] ?? 0,
+    $summary['all_combined_views_total'] ?? $summary['combined_views_total'],
 ];
 
 foreach ($dates as $dStr => $dInfo) {
@@ -142,7 +173,11 @@ foreach ($dates as $dStr => $dInfo) {
         $totalsLine[] = $dt['total_views'];
         $totalsLine[] = $dt['min_views'];
         $totalsLine[] = $dt['max_views'];
+        $totalsLine[] = $dt['ws_count'] ?? 0;
+        $totalsLine[] = $dt['ws_total_views'] ?? 0;
     } else {
+        $totalsLine[] = 0;
+        $totalsLine[] = 0;
         $totalsLine[] = 0;
         $totalsLine[] = 0;
         $totalsLine[] = 0;
@@ -152,7 +187,7 @@ foreach ($dates as $dStr => $dInfo) {
     }
 }
 
-fputcsv($out, $totalsLine);
+$writeCsv($out, $totalsLine);
 
 fclose($out);
 exit;

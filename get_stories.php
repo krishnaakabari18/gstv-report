@@ -25,11 +25,14 @@ if ($userId <= 0) {
 try {
     $service = new ReportService();
     $stories = $service->getTopStories($userId, $sourceId, $startDate, $endDate, $dateField, 50);
+    $webStories = $service->getUserWebStories($userId, $startDate, $endDate, $dateField, 100);
 
     echo json_encode([
-        'success' => true,
-        'count'   => count($stories),
-        'stories' => $stories,
+        'success'     => true,
+        'count'       => count($stories),
+        'stories'     => $stories,
+        'ws_count'    => count($webStories),
+        'web_stories' => $webStories,
     ], JSON_UNESCAPED_UNICODE);
 } catch (Exception $e) {
     http_response_code(500);

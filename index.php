@@ -279,6 +279,8 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                             <option value="ga_views_desc" <?= $filters['sort_by'] === 'ga_views_desc' ? 'selected' : '' ?>>Google Views (High to Low)</option>
                             <option value="max_views_desc" <?= $filters['sort_by'] === 'max_views_desc' ? 'selected' : '' ?>>Max Views (High to Low)</option>
                             <option value="min_views_asc" <?= $filters['sort_by'] === 'min_views_asc' ? 'selected' : '' ?>>Min Views (Low to High)</option>
+                            <option value="ws_views_desc" <?= $filters['sort_by'] === 'ws_views_desc' ? 'selected' : '' ?>>Web Story Views (High to Low)</option>
+                            <option value="all_views_desc" <?= $filters['sort_by'] === 'all_views_desc' ? 'selected' : '' ?>>All Total Views (High to Low)</option>
                             <option value="user_asc" <?= $filters['sort_by'] === 'user_asc' ? 'selected' : '' ?>>User Name (A to Z)</option>
                         </select>
                     </div>
@@ -325,7 +327,9 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <i class="fa-solid fa-newspaper text-gstv-500"></i>
                 </div>
                 <div class="text-2xl font-bold text-gstv-600"><?= number_format($summary['total_stories']) ?></div>
-                <div class="text-xs text-slate-500 mt-1"><?= number_format($summary['distinct_users']) ?> active users</div>
+                <div class="text-xs text-slate-500 mt-1">
+                    <?= number_format($summary['distinct_users']) ?> users &bull; <span class="text-purple-700 font-semibold"><?= number_format($summary['total_web_stories']) ?> Web Stories</span>
+                </div>
             </div>
 
             <!-- Direct DB Views -->
@@ -335,7 +339,7 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <i class="fa-solid fa-database text-blue-500"></i>
                 </div>
                 <div class="text-2xl font-bold text-blue-700"><?= number_format($summary['db_views_total']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">Website &amp; app counters</div>
+                <div class="text-xs text-slate-500 mt-1">Web Stories DB: <strong class="text-purple-700"><?= number_format($summary['ws_db_views_total']) ?></strong></div>
             </div>
 
             <!-- Google Analytics Views -->
@@ -345,7 +349,7 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <i class="fa-brands fa-google text-amber-500"></i>
                 </div>
                 <div class="text-2xl font-bold text-amber-600"><?= number_format($summary['ga_views_total']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">Via google-analytics.json</div>
+                <div class="text-xs text-slate-500 mt-1">Web Stories GA: <strong class="text-purple-700"><?= number_format($summary['ws_ga_views_total']) ?></strong></div>
             </div>
 
             <!-- Combined Total Views -->
@@ -354,8 +358,8 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <span>Combined Total Views</span>
                     <i class="fa-solid fa-layer-group text-indigo-600"></i>
                 </div>
-                <div class="text-2xl font-extrabold text-indigo-700"><?= number_format($summary['combined_views_total']) ?></div>
-                <div class="text-xs text-indigo-600/80 mt-1">Direct DB + Google Views</div>
+                <div class="text-2xl font-extrabold text-indigo-700"><?= number_format($summary['all_combined_views_total']) ?></div>
+                <div class="text-xs text-indigo-600/80 mt-1">Stories: <?= number_format($summary['combined_views_total']) ?> | WS: <?= number_format($summary['ws_combined_views_total']) ?></div>
             </div>
 
             <!-- Min Views -->
@@ -365,7 +369,7 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <i class="fa-solid fa-arrow-down-short-wide text-amber-500"></i>
                 </div>
                 <div class="text-2xl font-bold text-amber-600"><?= number_format($summary['overall_min_views']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">Lowest single story view</div>
+                <div class="text-xs text-slate-500 mt-1">WS Min: <strong class="text-purple-700"><?= number_format($summary['ws_overall_min_views']) ?></strong></div>
             </div>
 
             <!-- Max Views -->
@@ -375,7 +379,7 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <i class="fa-solid fa-arrow-up-wide-short text-emerald-500"></i>
                 </div>
                 <div class="text-2xl font-bold text-emerald-600"><?= number_format($summary['overall_max_views']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">Highest single story view</div>
+                <div class="text-xs text-slate-500 mt-1">WS Max: <strong class="text-purple-700"><?= number_format($summary['ws_overall_max_views']) ?></strong></div>
             </div>
         </div>
 
@@ -402,7 +406,10 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                         <i class="fa-brands fa-google text-amber-500"></i> Google Views
                     </span>
                     <span class="inline-flex items-center gap-1.5 px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded font-bold text-[11px]">
-                        <i class="fa-solid fa-plus text-indigo-500"></i> Combined Total
+                        <i class="fa-solid fa-plus text-indigo-500"></i> Combined Total (DB + GA4)
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 bg-purple-50 text-purple-800 border border-purple-200 rounded font-bold text-[11px]">
+                        <i class="fa-solid fa-bolt text-purple-500"></i> Web Stories (DB + GA4: Total, Min, Max)
                     </span>
                 </div>
             </div>
@@ -424,6 +431,15 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                             <th class="py-3 px-3 text-right bg-indigo-950 text-indigo-200 border-r border-slate-700 min-w-[105px]">Total</th>
                             <th class="py-3 px-3 text-right bg-slate-800 text-amber-300 border-r border-slate-700 min-w-[80px]">Min Views</th>
                             <th class="py-3 px-3 text-right bg-slate-800 text-emerald-300 border-r-2 border-slate-700 min-w-[80px]">Max Views</th>
+
+                            <!-- Web Story Summary Columns (Direct DB + Google Analytics) -->
+                            <th class="py-3 px-3 text-right bg-purple-950 text-purple-200 border-r border-slate-700 min-w-[85px]">Web Stories</th>
+                            <th style="display: none;" class="col-ws-db-views py-3 px-3 text-right bg-slate-800 text-blue-300 border-r border-slate-700 min-w-[95px]">WS DB Views</th>
+                            <th style="display: none;" class="col-ws-google-views py-3 px-3 text-right bg-slate-800 text-amber-300 border-r border-slate-700 min-w-[95px]">WS Google Views</th>
+                            <th class="py-3 px-3 text-right bg-purple-950 text-purple-100 border-r border-slate-700 min-w-[105px]" title="Web Story Direct DB + Google Analytics Views">WS Total Views</th>
+                            <th class="py-3 px-3 text-right bg-slate-800 text-amber-300 border-r border-slate-700 min-w-[80px]">WS Min Views</th>
+                            <th class="py-3 px-3 text-right bg-slate-800 text-emerald-300 border-r border-slate-700 min-w-[80px]">WS Max Views</th>
+                            <th class="py-3 px-3 text-right bg-indigo-950 text-white border-r-2 border-slate-700 min-w-[110px]" title="Stories Total Views + Web Story Total Views">All Total Views</th>
 
                             <!-- Dynamic Date Columns (1 Oct | 2 Oct | 3 Oct ...) -->
                             <?php if ($filters['view_mode'] !== 'summary'): ?>
@@ -448,7 +464,7 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                     <tbody class="divide-y divide-slate-100">
                         <?php if (empty($rows)): ?>
                             <tr>
-                                <td colspan="<?= 10 + ($filters['view_mode'] !== 'summary' ? count($dates) : 0) ?>" class="py-12 text-center text-slate-500">
+                                <td colspan="<?= 17 + ($filters['view_mode'] !== 'summary' ? count($dates) : 0) ?>" class="py-12 text-center text-slate-500">
                                     <div class="max-w-xs mx-auto text-center">
                                         <i class="fa-regular fa-folder-open text-3xl text-slate-300 mb-2"></i>
                                         <p class="font-medium text-slate-700">No records found</p>
@@ -457,7 +473,25 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                                 </td>
                             </tr>
                         <?php else: ?>
-                            <?php $idx = 1; foreach ($rows as $row): 
+                            <?php 
+                            $idx = 1; 
+                            $currentDept = null;
+                            foreach ($rows as $row): 
+                                $dept = $row['department'] ?? null;
+                                if ($dept !== null && $dept !== $currentDept):
+                                    $currentDept = $dept;
+                                    $totalCols = 17 + ($filters['view_mode'] !== 'summary' ? count($dates) : 0);
+                            ?>
+                                <tr class="bg-slate-100/95 border-y-2 border-slate-300 font-bold">
+                                    <td colspan="<?= $totalCols ?>" class="py-2.5 px-4 text-xs font-extrabold text-slate-800 uppercase tracking-wider sticky-col-1 bg-slate-100 border-r border-slate-300">
+                                        <span class="inline-flex items-center gap-2">
+                                            <i class="fa-solid fa-layer-group text-slate-500 text-xs"></i>
+                                            <?= htmlspecialchars($dept) ?>
+                                        </span>
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php
                                 $badgeClass = match (strtolower(trim($row['source_name']))) {
                                     'tv'       => 'bg-blue-100 text-blue-800 border-blue-200',
                                     'direct'   => 'bg-emerald-100 text-emerald-800 border-emerald-200',
@@ -518,14 +552,61 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                                     <?= number_format($row['max_views']) ?>
                                 </td>
 
+                                <!-- Web Stories Count -->
+                                <td class="py-3 px-3 text-right bg-purple-50/30 border-r border-slate-200">
+                                    <?php if ($row['ws_count'] > 0): ?>
+                                        <button type="button"
+                                                onclick="openStoryModal(<?= $row['user_id'] ?>, '<?= htmlspecialchars(addslashes($row['user_name'])) ?>', <?= $row['source_id'] ?>, '<?= htmlspecialchars(addslashes($row['source_name'])) ?>', 'web_stories')"
+                                                class="inline-block bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold px-2 py-0.5 rounded text-xs border border-purple-200 transition cursor-pointer"
+                                                title="Click to inspect Web Stories (DB + GA4)">
+                                            <?= number_format($row['ws_count']) ?>
+                                        </button>
+                                    <?php else: ?>
+                                        <span class="text-slate-300 font-light">0</span>
+                                    <?php endif; ?>
+                                </td>
+
+                                <!-- WS Direct DB Views (Hidden by preference) -->
+                                <td style="display: none;" class="col-ws-db-views py-3 px-3 text-right font-semibold text-blue-700 bg-slate-50/50 border-r border-slate-200">
+                                    <?= number_format($row['ws_db_views_total']) ?>
+                                </td>
+
+                                <!-- WS Google Views (Hidden by preference) -->
+                                <td style="display: none;" class="col-ws-google-views py-3 px-3 text-right font-semibold text-amber-700 bg-slate-50/50 border-r border-slate-200">
+                                    <?= number_format($row['ws_ga_views_total']) ?>
+                                </td>
+
+                                <!-- WS Combined Total Views (DB + GA) -->
+                                <td class="py-3 px-3 text-right font-extrabold text-purple-800 bg-purple-50/50 border-r border-slate-300"
+                                    title="DB: <?= number_format($row['ws_db_views_total']) ?> | GA: <?= number_format($row['ws_ga_views_total']) ?>">
+                                    <?= number_format($row['ws_combined_views_total']) ?>
+                                </td>
+
+                                <!-- WS Min Views -->
+                                <td class="py-3 px-3 text-right font-medium text-amber-700 bg-slate-50/50 border-r border-slate-200">
+                                    <?= number_format($row['ws_min_views']) ?>
+                                </td>
+
+                                <!-- WS Max Views -->
+                                <td class="py-3 px-3 text-right font-medium text-emerald-700 bg-slate-50/50 border-r border-slate-300">
+                                    <?= number_format($row['ws_max_views']) ?>
+                                </td>
+
+                                <!-- Combined All Total Views (Stories + Web Stories) -->
+                                <td class="py-3 px-3 text-right font-extrabold text-indigo-900 bg-indigo-50/50 border-r-2 border-slate-300">
+                                    <?= number_format($row['all_combined_views_total']) ?>
+                                </td>
+
                                 <!-- Dynamic Date Breakdown Cells (1 Oct | 2 Oct | 3 Oct ...) -->
                                 <?php if ($filters['view_mode'] !== 'summary'): ?>
                                     <?php foreach ($dates as $dStr => $dInfo): 
                                         $d = $row['daily'][$dStr] ?? null;
                                         $hasStories = $d && $d['stories'] > 0;
+                                        $hasWs = $d && ($d['ws_count'] ?? 0) > 0;
                                     ?>
-                                        <td class="py-2.5 px-3 text-center border-r border-slate-100 <?= $hasStories ? 'bg-white' : 'bg-slate-50/30' ?>">
-                                            <?php if ($hasStories): ?>
+                                        <td class="py-2.5 px-3 text-center border-r border-slate-100 <?= ($hasStories || $hasWs) ? 'bg-white' : 'bg-slate-50/30' ?>">
+                                            <?php if ($hasStories || $hasWs): ?>
+                                                <?php if ($hasStories): ?>
                                                 <div class="inline-block w-full px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-center hover:bg-slate-100 transition shadow-xs">
                                                     <!-- Daily Story Count -->
                                                     <div class="font-bold text-slate-900 text-xs">
@@ -552,6 +633,19 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                                                         </span>
                                                     </div>
                                                 </div>
+                                                <?php endif; ?>
+                                                <?php if ($hasWs): ?>
+                                                <div class="inline-block w-full px-1.5 py-1 rounded bg-purple-50 border border-purple-200 text-center <?= $hasStories ? 'mt-1' : '' ?>"
+                                                     title="Web Stories: DB <?= number_format($d['ws_db_views']) ?> + GA <?= number_format($d['ws_ga_views']) ?>">
+                                                    <div class="text-[10px] font-bold text-purple-800">
+                                                        WS: <?= $d['ws_count'] ?> <span class="font-normal text-purple-600">(<?= number_format($d['ws_total_views']) ?>)</span>
+                                                    </div>
+                                                    <div class="flex items-center justify-between gap-1 text-[9px] mt-0.5 text-slate-600">
+                                                        <span class="text-amber-700 font-semibold" title="WS Day Min Views">Min: <?= number_format($d['ws_min_views']) ?></span>
+                                                        <span class="text-emerald-700 font-semibold" title="WS Day Max Views">Max: <?= number_format($d['ws_max_views']) ?></span>
+                                                    </div>
+                                                </div>
+                                                <?php endif; ?>
                                             <?php else: ?>
                                                 <span class="text-slate-300 font-light text-sm select-none">&mdash;</span>
                                             <?php endif; ?>
@@ -561,13 +655,17 @@ $csvUrl      = 'export_csv.php?' . $queryString;
 
                                 <!-- Action Drilldown Button -->
                                 <td class="py-3 px-3 text-center">
-                                    <button type="button" 
-                                            onclick="openStoryModal(<?= $row['user_id'] ?>, '<?= htmlspecialchars(addslashes($row['user_name'])) ?>', <?= $row['source_id'] ?>, '<?= htmlspecialchars(addslashes($row['source_name'])) ?>')"
-                                            class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition"
-                                            title="View Stories">
-                                        <i class="fa-solid fa-list-ul text-slate-400"></i>
-                                        <span>Stories</span>
-                                    </button>
+                                    <?php if ($row['total_stories'] > 0 || $row['ws_count'] > 0): ?>
+                                        <button type="button" 
+                                                onclick="openStoryModal(<?= $row['user_id'] ?>, '<?= htmlspecialchars(addslashes($row['user_name'])) ?>', <?= $row['source_id'] ?>, '<?= htmlspecialchars(addslashes($row['source_name'])) ?>')"
+                                                class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition"
+                                                title="View Stories">
+                                            <i class="fa-solid fa-list-ul text-slate-400"></i>
+                                            <span>Stories</span>
+                                        </button>
+                                    <?php else: ?>
+                                        <span class="text-xs text-slate-300 font-light">&mdash;</span>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                             <?php endforeach; ?>
@@ -600,13 +698,38 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                                 <?= number_format($summary['overall_max_views']) ?>
                             </td>
 
+                            <!-- Web Stories Grand Totals -->
+                            <td class="py-3 px-3 text-right text-purple-900 bg-purple-100/60 border-r border-slate-300 font-black">
+                                <?= number_format($summary['total_web_stories']) ?>
+                            </td>
+                            <td style="display: none;" class="col-ws-db-views py-3 px-3 text-right text-blue-800 bg-slate-100 border-r border-slate-300 font-bold">
+                                <?= number_format($summary['ws_db_views_total']) ?>
+                            </td>
+                            <td style="display: none;" class="col-ws-google-views py-3 px-3 text-right text-amber-700 bg-slate-100 border-r border-slate-300 font-bold">
+                                <?= number_format($summary['ws_ga_views_total']) ?>
+                            </td>
+                            <td class="py-3 px-3 text-right text-purple-900 bg-purple-100/80 border-r border-slate-400 font-black"
+                                title="DB: <?= number_format($summary['ws_db_views_total']) ?> | GA: <?= number_format($summary['ws_ga_views_total']) ?>">
+                                <?= number_format($summary['ws_combined_views_total']) ?>
+                            </td>
+                            <td class="py-3 px-3 text-right text-amber-700 bg-slate-100 border-r border-slate-300">
+                                <?= number_format($summary['ws_overall_min_views']) ?>
+                            </td>
+                            <td class="py-3 px-3 text-right text-emerald-700 bg-slate-100 border-r border-slate-300">
+                                <?= number_format($summary['ws_overall_max_views']) ?>
+                            </td>
+                            <td class="py-3 px-3 text-right text-indigo-950 bg-indigo-100 border-r-2 border-slate-400 font-black">
+                                <?= number_format($summary['all_combined_views_total']) ?>
+                            </td>
+
                             <!-- Date-wise Totals for Each Date Column -->
                             <?php if ($filters['view_mode'] !== 'summary'): ?>
                                 <?php foreach ($dates as $dStr => $dInfo): 
-                                    $dt = $dateTotals[$dStr] ?? ['total_stories' => 0, 'db_views' => 0, 'ga_views' => 0, 'total_views' => 0, 'min_views' => 0, 'max_views' => 0];
+                                    $dt = $dateTotals[$dStr] ?? ['total_stories' => 0, 'db_views' => 0, 'ga_views' => 0, 'total_views' => 0, 'min_views' => 0, 'max_views' => 0, 'ws_count' => 0, 'ws_total_views' => 0, 'ws_min_views' => 0, 'ws_max_views' => 0];
                                 ?>
                                     <td class="py-2.5 px-3 text-center border-r border-slate-200 bg-slate-100">
-                                        <?php if ($dt['total_stories'] > 0): ?>
+                                        <?php if ($dt['total_stories'] > 0 || ($dt['ws_count'] ?? 0) > 0): ?>
+                                            <?php if ($dt['total_stories'] > 0): ?>
                                             <div class="text-xs font-black text-red-700">
                                                 <?= number_format($dt['total_stories']) ?> <span class="text-[9px] font-normal text-slate-500">st.</span>
                                             </div>
@@ -614,6 +737,12 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                                                 <span class="text-amber-700" title="Date Min">Min: <?= number_format($dt['min_views']) ?></span>
                                                 <span class="text-emerald-700" title="Date Max">Max: <?= number_format($dt['max_views']) ?></span>
                                             </div>
+                                            <?php endif; ?>
+                                            <?php if (($dt['ws_count'] ?? 0) > 0): ?>
+                                            <div class="text-[9.5px] font-bold text-purple-800 mt-1 pt-0.5 border-t border-slate-200">
+                                                WS: <?= number_format($dt['ws_count']) ?> (<?= number_format($dt['ws_total_views']) ?>)
+                                            </div>
+                                            <?php endif; ?>
                                             <div class="text-[9px] text-indigo-800 font-bold mt-0.5" style="display: none;">
                                                 <!-- <?= number_format($dt['total_views']) ?> -->
                                                 <!-- Hidden DB & GA breakdown (hide only not remove) -->
@@ -716,14 +845,100 @@ $csvUrl      = 'export_csv.php?' . $queryString;
             document.getElementById('filterForm').submit();
         }
 
-        async function openStoryModal(userId, userName, sourceId, sourceName) {
+        let currentModalData = { stories: [], web_stories: [] };
+        let currentModalTab = 'stories';
+
+        function renderModalTab(tab) {
+            currentModalTab = tab;
+            const body = document.getElementById('modalBody');
+            const countLabel = document.getElementById('modalCount');
+            const storiesList = currentModalData.stories || [];
+            const wsList = currentModalData.web_stories || [];
+            const activeList = tab === 'web_stories' ? wsList : storiesList;
+
+            const tabBarHtml = `
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-200">
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="renderModalTab('stories')"
+                                class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${tab === 'stories' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            Stories (${storiesList.length})
+                        </button>
+                        <button type="button" onclick="renderModalTab('web_stories')"
+                                class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${tab === 'web_stories' ? 'bg-purple-700 text-white' : 'bg-purple-50 text-purple-700 hover:bg-purple-100'}">
+                            Web Stories (${wsList.length})
+                        </button>
+                    </div>
+                    ${tab === 'web_stories' && wsList.length > 0 ? (() => {
+                        const views = wsList.map(x => Number(x.views_count || 0));
+                        const tot = views.reduce((a, b) => a + b, 0);
+                        const minV = Math.min(...views);
+                        const maxV = Math.max(...views);
+                        return `<div class="text-xs flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-900 font-bold">Total: ${tot.toLocaleString()}</span>
+                            <span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold">Min: ${minV.toLocaleString()}</span>
+                            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">Max: ${maxV.toLocaleString()}</span>
+                        </div>`;
+                    })() : ''}
+                </div>
+            `;
+
+            if (activeList.length === 0) {
+                body.innerHTML = tabBarHtml + `
+                    <div class="py-10 text-center text-slate-500">
+                        <i class="fa-regular fa-folder-open text-2xl mb-2 text-slate-300"></i>
+                        <p>No ${tab === 'web_stories' ? 'web stories' : 'stories'} found for this user in the selected timeframe.</p>
+                    </div>
+                `;
+                countLabel.textContent = `0 ${tab === 'web_stories' ? 'web stories' : 'stories'} found`;
+                return;
+            }
+
+            let rowsHtml = '';
+            activeList.forEach((s, idx) => {
+                const pubDate = s.published_at ? s.published_at.substring(0, 16) : '—';
+                rowsHtml += `
+                    <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-xs">
+                        <td class="py-2.5 px-3 text-center text-slate-400">${idx + 1}</td>
+                        <td class="py-2.5 px-3 font-medium text-slate-800">
+                            <div>${s.title}</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Type: <span class="uppercase font-semibold">${s.type}</span> &bull; Source: ${s.source_name}</div>
+                        </td>
+                        <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${pubDate}</td>
+                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                            <span class="font-extrabold ${tab === 'web_stories' ? 'text-purple-700' : 'text-indigo-700'} text-sm">${Number(s.views_count).toLocaleString()}</span>
+                            <div class="text-[9px] font-normal text-slate-400 mt-0.5">
+                                <span class="text-blue-600 font-medium">DB: ${Number(s.our_views).toLocaleString()}</span> &bull; 
+                                <span class="text-amber-600 font-medium">GA: ${Number(s.ga_views).toLocaleString()}</span>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            body.innerHTML = tabBarHtml + `
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-600 uppercase text-[10px] font-semibold">
+                            <th class="py-2 px-3 text-center w-10">#</th>
+                            <th class="py-2 px-3">${tab === 'web_stories' ? 'Web Story Title' : 'Story Title'}</th>
+                            <th class="py-2 px-3 w-32">Published Date</th>
+                            <th class="py-2 px-3 text-right w-44">Combined Views (DB + GA)</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            `;
+            countLabel.textContent = `Showing ${activeList.length} ${tab === 'web_stories' ? 'web stories' : 'top stories'}`;
+        }
+
+        async function openStoryModal(userId, userName, sourceId, sourceName, defaultTab = 'stories') {
             const modal = document.getElementById('storyModal');
             const title = document.getElementById('modalTitle');
             const subtitle = document.getElementById('modalSubtitle');
             const body = document.getElementById('modalBody');
             const countLabel = document.getElementById('modalCount');
 
-            title.textContent = `Stories by ${userName}`;
+            title.textContent = `Stories & Web Stories by ${userName}`;
             subtitle.textContent = `Source: ${sourceName} • Date Range: ${document.getElementById('start_date').value} to ${document.getElementById('end_date').value}`;
             body.innerHTML = `
                 <div class="py-12 text-center text-slate-400">
@@ -744,53 +959,19 @@ $csvUrl      = 'export_csv.php?' . $queryString;
                 const res = await fetch(`get_stories.php?${params.toString()}`);
                 const data = await res.json();
 
-                if (!data.success || !data.stories || data.stories.length === 0) {
-                    body.innerHTML = `
-                        <div class="py-10 text-center text-slate-500">
-                            <i class="fa-regular fa-folder-open text-2xl mb-2 text-slate-300"></i>
-                            <p>No stories found for this user and source in the selected timeframe.</p>
-                        </div>
-                    `;
-                    countLabel.textContent = '0 stories found';
-                    return;
+                if (!data.success) {
+                    throw new Error(data.error || 'Unknown error');
                 }
 
-                let rowsHtml = '';
-                data.stories.forEach((s, idx) => {
-                    const pubDate = s.published_at ? s.published_at.substring(0, 16) : '—';
-                    rowsHtml += `
-                        <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-xs">
-                            <td class="py-2.5 px-3 text-center text-slate-400">${idx + 1}</td>
-                            <td class="py-2.5 px-3 font-medium text-slate-800">
-                                <div>${s.title}</div>
-                                <div class="text-[10px] text-slate-400 mt-0.5">Type: <span class="uppercase font-semibold">${s.type}</span> &bull; Source: ${s.source_name}</div>
-                            </td>
-                            <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${pubDate}</td>
-                            <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                                <span class="font-extrabold text-indigo-700 text-sm">${Number(s.views_count).toLocaleString()}</span>
-                                <div class="text-[9px] font-normal text-slate-400 mt-0.5">
-                                    <span class="text-blue-600 font-medium">DB: ${Number(s.our_views).toLocaleString()}</span> &bull; 
-                                    <span class="text-amber-600 font-medium">GA: ${Number(s.ga_views).toLocaleString()}</span>
-                                </div>
-                            </td>
-                        </tr>
-                    `;
-                });
+                currentModalData = {
+                    stories: data.stories || [],
+                    web_stories: data.web_stories || [],
+                };
 
-                body.innerHTML = `
-                    <table class="w-full text-left border-collapse">
-                        <thead>
-                            <tr class="bg-slate-100 text-slate-600 uppercase text-[10px] font-semibold">
-                                <th class="py-2 px-3 text-center w-10">#</th>
-                                <th class="py-2 px-3">Story Title</th>
-                                <th class="py-2 px-3 w-32">Published Date</th>
-                                <th class="py-2 px-3 text-right w-44">Combined Views (DB + GA)</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rowsHtml}</tbody>
-                    </table>
-                `;
-                countLabel.textContent = `Showing top ${data.stories.length} stories`;
+                const initialTab = (defaultTab === 'web_stories' || (currentModalData.stories.length === 0 && currentModalData.web_stories.length > 0))
+                    ? 'web_stories'
+                    : 'stories';
+                renderModalTab(initialTab);
             } catch (err) {
                 body.innerHTML = `
                     <div class="py-8 text-center text-red-500 text-xs">

@@ -29,7 +29,45 @@ class ReportService
     ];
 
     /**
-     * Exact requested sequence across TV departments
+     * Exact requested TV departments and sequence
+     */
+    public const TV_DEPARTMENTS = [
+        'Buletine producer' => [
+            'Vikas',
+            'Pravin',
+            'Kartik',
+            'Parag',
+            'Sunil',
+            'Faisal mansuri',
+        ],
+        'Copy editor' => [
+            'Ravi',
+            'Payal',
+            'Aqib',
+        ],
+        'Video editor' => [
+            'Shamshersingh',
+            'Bhavin',
+            'Kaushik',
+            'Jaydeep',
+            'Saniyara Madhav',
+        ],
+        'Gfx departments' => [
+            'Sarju',
+            'Hiren',
+            'Vikram',
+            'Nilesh',
+        ],
+        'Anchor' => [
+            'Krishna',
+            'Dhawani',
+            'Nirali Khatwa',
+            'Shraddha Gosai',
+        ],
+    ];
+
+    /**
+     * Exact requested sequence across TV departments (flattened)
      */
     public const TV_USER_ORDER = [
         // Buletine producer
@@ -127,7 +165,7 @@ class ReportService
     }
 
     /**
-     * Retrieve all staff users who have created articles or are active
+     * Retrieve all staff users who have created articles or are active (excluding GSTV Admin)
      *
      * @return array<int, array{id: int, name: string, email: string, status: string}>
      */
@@ -137,10 +175,127 @@ class ReportService
             SELECT u.id, u.name, u.email, u.status, COUNT(a.id) as article_count
             FROM staff_users u
             LEFT JOIN articles a ON a.created_by = u.id
+            WHERE u.status = 'active' AND u.name != 'GSTV Admin'
             GROUP BY u.id, u.name, u.email, u.status
             ORDER BY u.name ASC
         ");
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Retrieve active staff users roster matching Daily Report
+     * Excludes GSTV Admin and non-newsroom accounts
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getActiveStaffRoster(?int $filterSourceId = null, ?int $filterUserId = null): array
+    {
+        $sqlUsers = "
+            SELECT 
+                u.id, 
+                u.name, 
+                u.email, 
+                u.status,
+                u.default_news_source_id,
+                ns.name as default_source_name,
+                (
+                    SELECT r.name 
+                    FROM model_has_roles mhr 
+                    JOIN roles r ON r.id = mhr.role_id 
+                    WHERE mhr.model_id = u.id AND mhr.model_type = 'staff_user' AND r.name = 'Reporter'
+                    LIMIT 1
+                ) as reporter_role
+            FROM staff_users u
+            LEFT JOIN news_sources ns ON ns.id = u.default_news_source_id
+            WHERE u.status = 'active'
+            ORDER BY u.name ASC
+        ";
+        $activeStaff = $this->pdo->query($sqlUsers)->fetchAll(PDO::FETCH_ASSOC);
+
+        $directUsers = [];
+        $tvUsers = [];
+        $reporterUsers = [];
+
+        foreach ($activeStaff as $u) {
+            // Exclude GSTV Admin specifically requested
+            if (strcasecmp(trim($u['name']), 'GSTV Admin') === 0) {
+                continue;
+            }
+
+            if ($filterUserId !== null && (int)$u['id'] !== $filterUserId) {
+                continue;
+            }
+
+            if ($u['reporter_role'] === 'Reporter' || (int)$u['default_news_source_id'] === 3) {
+                if ($filterSourceId === null || $filterSourceId === 3) {
+                    $reporterUsers[] = array_merge($u, [
+                        'source_name' => 'Reporter',
+                        'source_id'   => 3,
+                        'department'  => 'Reporter',
+                    ]);
+                }
+            } elseif ((int)$u['default_news_source_id'] === 1 || strcasecmp((string)$u['default_source_name'], 'TV') === 0) {
+                if ($filterSourceId === null || $filterSourceId === 1) {
+                    $dept = 'Other TV Staff';
+                    $deptOrder = 99;
+                    $userOrder = 999;
+                    $cleanName = strtolower(trim($u['name']));
+
+                    $dIdx = 0;
+                    foreach (self::TV_DEPARTMENTS as $dName => $members) {
+                        $dIdx++;
+                        foreach ($members as $mIdx => $mName) {
+                            $target = strtolower(trim($mName));
+                            if ($cleanName === $target || (str_starts_with($target, 'shraddha gosa') && str_starts_with($cleanName, 'shraddha gosa'))) {
+                                $dept = $dName;
+                                $deptOrder = $dIdx;
+                                $userOrder = $mIdx;
+                                break 2;
+                            }
+                        }
+                    }
+                    $tvUsers[] = array_merge($u, [
+                        'source_name' => 'TV',
+                        'source_id'   => 1,
+                        'department'  => $dept,
+                        'dept_order'  => $deptOrder,
+                        'user_order'  => $userOrder,
+                    ]);
+                }
+            } elseif ((int)$u['default_news_source_id'] === 2 || strcasecmp((string)$u['default_source_name'], 'Direct') === 0) {
+                if ($filterSourceId === null || $filterSourceId === 2) {
+                    $cleanName = strtolower(trim($u['name']));
+                    $uOrder = 999;
+                    foreach (self::DIRECT_USER_ORDER as $idx => $dName) {
+                        if ($cleanName === strtolower(trim($dName))) {
+                            $uOrder = $idx;
+                            break;
+                        }
+                    }
+                    $directUsers[] = array_merge($u, [
+                        'source_name' => 'Direct',
+                        'source_id'   => 2,
+                        'department'  => null,
+                        'user_order'  => $uOrder,
+                    ]);
+                }
+            }
+        }
+
+        // Sort Direct
+        usort($directUsers, fn($a, $b) => ($a['user_order'] ?? 999) <=> ($b['user_order'] ?? 999));
+
+        // Sort TV by dept_order then user_order
+        usort($tvUsers, function($a, $b) {
+            if ($a['dept_order'] !== $b['dept_order']) return $a['dept_order'] <=> $b['dept_order'];
+            if ($a['user_order'] !== $b['user_order']) return $a['user_order'] <=> $b['user_order'];
+            return strcasecmp($a['name'], $b['name']);
+        });
+
+        // Reporter default alphabetical
+        usort($reporterUsers, fn($a, $b) => strcasecmp($a['name'], $b['name']));
+
+        return array_merge($directUsers, $tvUsers, $reporterUsers);
     }
 
     /**
@@ -224,119 +379,119 @@ class ReportService
         $where[] = "a.{$dateField} <= :end_datetime";
         $params[':end_datetime'] = $endDate . ' 23:59:59';
 
-        // News Source filter
-        if ($sourceId !== 'all' && $sourceId !== '') {
-            if ($sourceId === 'unassigned' || $sourceId === 'null') {
-                $where[] = "a.source_id IS NULL";
-            } else {
-                $where[] = "a.source_id = :source_id";
-                $params[':source_id'] = (int) $sourceId;
-            }
+        // Filter IDs
+        $filterSourceId = ($sourceId !== 'all' && $sourceId !== '' && is_numeric($sourceId)) ? (int)$sourceId : null;
+        $filterUserId   = ($userId !== 'all' && $userId !== '' && is_numeric($userId)) ? (int)$userId : null;
+
+        if ($filterSourceId !== null) {
+            $where[] = "a.source_id = :source_id";
+            $params[':source_id'] = $filterSourceId;
         }
 
-        // User filter
-        if ($userId !== 'all' && $userId !== '') {
+        if ($filterUserId !== null) {
             $where[] = "a.created_by = :user_id";
-            $params[':user_id'] = (int) $userId;
+            $params[':user_id'] = $filterUserId;
         }
 
         $whereSql = implode(' AND ', $where);
 
         // View calculation expressions:
-        // Direct Database Views (content_stats.views_total)
         $dbViewSql = "COALESCE(cs.views_total, 0)";
-        // Google Analytics Views (article_google_views.views)
         $gaViewSql = "COALESCE(agv.views, 0)";
-        // Combined Views (Direct DB Views + Google Analytics Views)
         $combinedViewSql = "({$dbViewSql} + {$gaViewSql})";
 
-        if ($groupBy === 'user_only') {
-            $selectFields = "
-                u.id AS user_id,
-                u.name AS user_name,
-                u.email AS user_email,
-                'All Sources' AS source_name,
-                0 AS source_id,
-                COUNT(a.id) AS total_stories,
-                COALESCE(SUM({$dbViewSql}), 0) AS db_views_total,
-                COALESCE(SUM({$gaViewSql}), 0) AS ga_views_total,
-                COALESCE(SUM({$combinedViewSql}), 0) AS combined_views_total,
-                COALESCE(MIN({$combinedViewSql}), 0) AS min_views,
-                COALESCE(MAX({$combinedViewSql}), 0) AS max_views,
-                COALESCE(ROUND(AVG({$combinedViewSql}), 1), 0) AS avg_views
-            ";
-            $groupBySql = "GROUP BY u.id, u.name, u.email";
-            $dailyGroupBySql = "GROUP BY u.id, DATE(a.{$dateField})";
-            $dailySelect = "u.id AS user_id, 0 AS source_id";
-        } else {
-            $selectFields = "
-                u.id AS user_id,
-                u.name AS user_name,
-                u.email AS user_email,
-                COALESCE(ns.id, 0) AS source_id,
-                COALESCE(ns.name, 'Unassigned / Direct') AS source_name,
-                COUNT(a.id) AS total_stories,
-                COALESCE(SUM({$dbViewSql}), 0) AS db_views_total,
-                COALESCE(SUM({$gaViewSql}), 0) AS ga_views_total,
-                COALESCE(SUM({$combinedViewSql}), 0) AS combined_views_total,
-                COALESCE(MIN({$combinedViewSql}), 0) AS min_views,
-                COALESCE(MAX({$combinedViewSql}), 0) AS max_views,
-                COALESCE(ROUND(AVG({$combinedViewSql}), 1), 0) AS avg_views
-            ";
-            $groupBySql = "GROUP BY u.id, u.name, u.email, ns.id, ns.name";
-            $dailyGroupBySql = "GROUP BY u.id, ns.id, DATE(a.{$dateField})";
-            $dailySelect = "u.id AS user_id, COALESCE(ns.id, 0) AS source_id";
-        }
-
-        // Source priority order: Direct users first, then TV users, then Reporter users
-        // Compatible with MySQL sql_mode = only_full_group_by
-        $sourcePrioritySql = "CASE 
-            WHEN LOWER(source_name) LIKE '%direct%' THEN 1
-            WHEN LOWER(source_name) LIKE '%tv%' THEN 2
-            WHEN LOWER(source_name) LIKE '%reporter%' THEN 3
-            ELSE 4
-        END ASC";
-
-        // Sorting
-        $orderBySql = match ($sortBy) {
-            'stories_asc'     => "ORDER BY total_stories ASC, user_name ASC",
-            'stories_desc'    => "ORDER BY total_stories DESC, combined_views_total DESC",
-            'views_desc'      => "ORDER BY combined_views_total DESC, total_stories DESC",
-            'views_asc'       => "ORDER BY combined_views_total ASC, total_stories ASC",
-            'db_views_desc'   => "ORDER BY db_views_total DESC, total_stories DESC",
-            'ga_views_desc'   => "ORDER BY ga_views_total DESC, total_stories DESC",
-            'max_views_desc'  => "ORDER BY max_views DESC, total_stories DESC",
-            'min_views_asc'   => "ORDER BY min_views ASC, total_stories DESC",
-            'user_asc'        => "ORDER BY user_name ASC, source_name ASC",
-            'source_asc'      => "ORDER BY {$sourcePrioritySql}, total_stories DESC",
-            'source_priority' => "ORDER BY {$sourcePrioritySql}, total_stories DESC, combined_views_total DESC",
-            default           => ($groupBy === 'user_only') 
-                ? "ORDER BY total_stories DESC, combined_views_total DESC" 
-                : "ORDER BY {$sourcePrioritySql}, total_stories DESC, combined_views_total DESC",
-        };
-
-        // 1. Overall Summary Query
+        // 1. Overall Summary Query (grouped by created_by)
         $sql = "
-            SELECT {$selectFields}
+            SELECT 
+                a.created_by AS user_id,
+                COUNT(a.id) AS total_stories,
+                COALESCE(SUM({$dbViewSql}), 0) AS db_views_total,
+                COALESCE(SUM({$gaViewSql}), 0) AS ga_views_total,
+                COALESCE(SUM({$combinedViewSql}), 0) AS combined_views_total,
+                COALESCE(MIN({$combinedViewSql}), 0) AS min_views,
+                COALESCE(MAX({$combinedViewSql}), 0) AS max_views,
+                COALESCE(ROUND(AVG({$combinedViewSql}), 1), 0) AS avg_views
             FROM articles a
-            JOIN staff_users u ON a.created_by = u.id
-            LEFT JOIN news_sources ns ON a.source_id = ns.id
             LEFT JOIN content_stats cs ON cs.content_id = a.id 
                 AND cs.content_type = (CASE WHEN a.type IN ('video','short','bulletin') THEN 'video' ELSE 'article' END)
             LEFT JOIN article_google_views agv ON agv.article_id = a.id
             WHERE {$whereSql}
-            {$groupBySql}
-            {$orderBySql}
+            GROUP BY a.created_by
         ";
 
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
-        $rows = $stmt->fetchAll();
+        $statsRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // 2. Daily Breakdown Query (combining DB + GA views per day)
+        $userStatsMap = [];
+        foreach ($statsRows as $sr) {
+            $userStatsMap[(int)$sr['user_id']] = $sr;
+        }
+
+        // 1b. Ensure Web Story GA table exists & auto-sync when empty or stale (> 6 hours)
+        $this->gaService->ensureWebStoryGoogleViewsTable($this->pdo);
+        try {
+            $wsMeta = $this->pdo->query("
+                SELECT COUNT(*) AS cnt, MAX(updated_at) AS last_upd
+                FROM web_story_google_views
+            ")->fetch(PDO::FETCH_ASSOC);
+            $wsGaCount = (int)($wsMeta['cnt'] ?? 0);
+            $lastUpd   = $wsMeta['last_upd'] ?? null;
+            $isStale   = empty($lastUpd) || (strtotime((string)$lastUpd) < (time() - 21600));
+            if (($wsGaCount === 0 || $isStale) && $this->gaService->isConfigured()) {
+                $syncFrom = ($startDate < '2026-05-01') ? '2026-05-01' : (($startDate < '2026-10-01') ? $startDate : '2026-10-01');
+                $this->gaService->syncWebStoryViewsToDatabase($this->pdo, $syncFrom, 'today');
+            }
+        } catch (Throwable $e) {
+            // Gracefully fall back to 0 GA views if GA API is unavailable
+        }
+
+        // 1c. Web Stories Summary Query (Direct DB content_stats + GA4 web_story_google_views)
+        $wsWhere = ["ws.status = 'published'", "ws.deleted_at IS NULL"];
+        $wsParams = [
+            ':start_datetime' => $startDate . ' 00:00:00',
+            ':end_datetime'   => $endDate . ' 23:59:59',
+        ];
+        $wsWhere[] = "ws.{$dateField} >= :start_datetime";
+        $wsWhere[] = "ws.{$dateField} <= :end_datetime";
+        if ($filterUserId !== null) {
+            $wsWhere[] = "ws.created_by = :user_id";
+            $wsParams[':user_id'] = $filterUserId;
+        }
+        $wsWhereSql = implode(' AND ', $wsWhere);
+
+        $wsDbViewSql   = "COALESCE(ws_cs.views_total, 0)";
+        $wsGaViewSql   = "COALESCE(ws_gv.views, 0)";
+        $wsCombinedSql = "({$wsDbViewSql} + {$wsGaViewSql})";
+
+        $wsSql = "
+            SELECT 
+                ws.created_by AS user_id,
+                COUNT(ws.id) AS ws_count,
+                COALESCE(SUM({$wsDbViewSql}), 0) AS ws_db_views_total,
+                COALESCE(SUM({$wsGaViewSql}), 0) AS ws_ga_views_total,
+                COALESCE(SUM({$wsCombinedSql}), 0) AS ws_combined_views_total,
+                COALESCE(MIN({$wsCombinedSql}), 0) AS ws_min_views,
+                COALESCE(MAX({$wsCombinedSql}), 0) AS ws_max_views
+            FROM web_stories ws
+            LEFT JOIN content_stats ws_cs ON ws_cs.content_id = ws.id AND ws_cs.content_type = 'web_story'
+            LEFT JOIN web_story_google_views ws_gv ON ws_gv.web_story_id = ws.id
+            WHERE {$wsWhereSql}
+            GROUP BY ws.created_by
+        ";
+        $wsStmt = $this->pdo->prepare($wsSql);
+        $wsStmt->execute($wsParams);
+        $wsStatsRows = $wsStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $userWsStatsMap = [];
+        foreach ($wsStatsRows as $wsr) {
+            $userWsStatsMap[(int)$wsr['user_id']] = $wsr;
+        }
+
+        // 2. Daily Breakdown Query (combining DB + GA views per day per user)
         $dailySql = "
             SELECT 
-                {$dailySelect},
+                a.created_by AS user_id,
                 DATE(a.{$dateField}) AS story_date,
                 COUNT(a.id) AS daily_stories,
                 COALESCE(SUM({$dbViewSql}), 0) AS daily_db_views,
@@ -345,20 +500,18 @@ class ReportService
                 COALESCE(MIN({$combinedViewSql}), 0) AS daily_min_views,
                 COALESCE(MAX({$combinedViewSql}), 0) AS daily_max_views
             FROM articles a
-            JOIN staff_users u ON a.created_by = u.id
-            LEFT JOIN news_sources ns ON a.source_id = ns.id
             LEFT JOIN content_stats cs ON cs.content_id = a.id 
                 AND cs.content_type = (CASE WHEN a.type IN ('video','short','bulletin') THEN 'video' ELSE 'article' END)
             LEFT JOIN article_google_views agv ON agv.article_id = a.id
             WHERE {$whereSql}
-            {$dailyGroupBySql}
+            GROUP BY a.created_by, DATE(a.{$dateField})
         ";
 
         $dailyStmt = $this->pdo->prepare($dailySql);
         $dailyStmt->execute($params);
-        $dailyResults = $dailyStmt->fetchAll();
+        $dailyResults = $dailyStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Index daily results by: "userId_sourceId_date"
+        // Index daily results by: "userId_date"
         $dailyMap = [];
         $dateTotals = [];
         foreach ($dates as $dStr => $dInfo) {
@@ -369,12 +522,17 @@ class ReportService
                 'total_views'   => 0,
                 'min_views'     => null,
                 'max_views'     => 0,
+                'ws_count'      => 0,
+                'ws_db_views'   => 0,
+                'ws_ga_views'   => 0,
+                'ws_total_views'=> 0,
+                'ws_min_views'  => null,
+                'ws_max_views'  => 0,
             ];
         }
 
         foreach ($dailyResults as $dr) {
             $uId = (int)$dr['user_id'];
-            $sId = (int)$dr['source_id'];
             $dStr = $dr['story_date'];
             $stories = (int)$dr['daily_stories'];
             $dbV  = (int)$dr['daily_db_views'];
@@ -383,27 +541,101 @@ class ReportService
             $minV = (int)$dr['daily_min_views'];
             $maxV = (int)$dr['daily_max_views'];
 
-            $key = "{$uId}_{$sId}_{$dStr}";
+            $key = "{$uId}_{$dStr}";
             $dailyMap[$key] = [
-                'stories'     => $stories,
-                'db_views'    => $dbV,
-                'ga_views'    => $gaV,
-                'total_views' => $totV,
-                'min_views'   => $minV,
-                'max_views'   => $maxV,
+                'stories'       => $stories,
+                'db_views'      => $dbV,
+                'ga_views'      => $gaV,
+                'total_views'   => $totV,
+                'min_views'     => $minV,
+                'max_views'     => $maxV,
+                'ws_count'      => 0,
+                'ws_db_views'   => 0,
+                'ws_ga_views'   => 0,
+                'ws_total_views'=> 0,
+                'ws_min_views'  => 0,
+                'ws_max_views'  => 0,
             ];
 
-            // Accumulate date-wise overall totals
             if (isset($dateTotals[$dStr])) {
                 $dateTotals[$dStr]['total_stories'] += $stories;
                 $dateTotals[$dStr]['db_views']      += $dbV;
                 $dateTotals[$dStr]['ga_views']      += $gaV;
                 $dateTotals[$dStr]['total_views']   += $totV;
-                if ($dateTotals[$dStr]['min_views'] === null || $minV < $dateTotals[$dStr]['min_views']) {
+                if ($dateTotals[$dStr]['min_views'] === null || ($minV > 0 && $minV < $dateTotals[$dStr]['min_views'])) {
                     $dateTotals[$dStr]['min_views'] = $minV;
                 }
                 if ($maxV > $dateTotals[$dStr]['max_views']) {
                     $dateTotals[$dStr]['max_views'] = $maxV;
+                }
+            }
+        }
+
+        // 2b. Daily Breakdown Query for Web Stories (combining DB + GA views per day per user)
+        $wsDailySql = "
+            SELECT 
+                ws.created_by AS user_id,
+                DATE(ws.{$dateField}) AS ws_date,
+                COUNT(ws.id) AS daily_ws_count,
+                COALESCE(SUM({$wsDbViewSql}), 0) AS daily_ws_db_views,
+                COALESCE(SUM({$wsGaViewSql}), 0) AS daily_ws_ga_views,
+                COALESCE(SUM({$wsCombinedSql}), 0) AS daily_ws_total_views,
+                COALESCE(MIN({$wsCombinedSql}), 0) AS daily_ws_min_views,
+                COALESCE(MAX({$wsCombinedSql}), 0) AS daily_ws_max_views
+            FROM web_stories ws
+            LEFT JOIN content_stats ws_cs ON ws_cs.content_id = ws.id AND ws_cs.content_type = 'web_story'
+            LEFT JOIN web_story_google_views ws_gv ON ws_gv.web_story_id = ws.id
+            WHERE {$wsWhereSql}
+            GROUP BY ws.created_by, DATE(ws.{$dateField})
+        ";
+        $wsDailyStmt = $this->pdo->prepare($wsDailySql);
+        $wsDailyStmt->execute($wsParams);
+        $wsDailyResults = $wsDailyStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($wsDailyResults as $wdr) {
+            $uId   = (int)$wdr['user_id'];
+            $dStr  = $wdr['ws_date'];
+            $wsCnt = (int)$wdr['daily_ws_count'];
+            $wsDb  = (int)$wdr['daily_ws_db_views'];
+            $wsGa  = (int)$wdr['daily_ws_ga_views'];
+            $wsTot = (int)$wdr['daily_ws_total_views'];
+            $wsMin = (int)$wdr['daily_ws_min_views'];
+            $wsMax = (int)$wdr['daily_ws_max_views'];
+
+            $key = "{$uId}_{$dStr}";
+            if (!isset($dailyMap[$key])) {
+                $dailyMap[$key] = [
+                    'stories'       => 0,
+                    'db_views'      => 0,
+                    'ga_views'      => 0,
+                    'total_views'   => 0,
+                    'min_views'     => 0,
+                    'max_views'     => 0,
+                    'ws_count'      => 0,
+                    'ws_db_views'   => 0,
+                    'ws_ga_views'   => 0,
+                    'ws_total_views'=> 0,
+                    'ws_min_views'  => 0,
+                    'ws_max_views'  => 0,
+                ];
+            }
+            $dailyMap[$key]['ws_count']       = $wsCnt;
+            $dailyMap[$key]['ws_db_views']    = $wsDb;
+            $dailyMap[$key]['ws_ga_views']    = $wsGa;
+            $dailyMap[$key]['ws_total_views'] = $wsTot;
+            $dailyMap[$key]['ws_min_views']   = $wsMin;
+            $dailyMap[$key]['ws_max_views']   = $wsMax;
+
+            if (isset($dateTotals[$dStr])) {
+                $dateTotals[$dStr]['ws_count']       += $wsCnt;
+                $dateTotals[$dStr]['ws_db_views']    += $wsDb;
+                $dateTotals[$dStr]['ws_ga_views']    += $wsGa;
+                $dateTotals[$dStr]['ws_total_views'] += $wsTot;
+                if ($dateTotals[$dStr]['ws_min_views'] === null || ($wsMin > 0 && $wsMin < $dateTotals[$dStr]['ws_min_views'])) {
+                    $dateTotals[$dStr]['ws_min_views'] = $wsMin;
+                }
+                if ($wsMax > $dateTotals[$dStr]['ws_max_views']) {
+                    $dateTotals[$dStr]['ws_max_views'] = $wsMax;
                 }
             }
         }
@@ -413,116 +645,196 @@ class ReportService
             if ($dt['min_views'] === null) {
                 $dt['min_views'] = 0;
             }
+            if ($dt['ws_min_views'] === null) {
+                $dt['ws_min_views'] = 0;
+            }
         }
         unset($dt);
 
-        // Calculate aggregate summaries across all returned rows
-        $totalStoriesSum = 0;
-        $totalDbViewsSum = 0;
-        $totalGaViewsSum = 0;
-        $totalViewsSum   = 0;
-        $overallMinViews = null;
-        $overallMaxViews = 0;
-        $distinctUsers   = [];
-        $distinctSources = [];
+        // 3. Fetch active staff users roster (same as Daily Report, excluding GSTV Admin)
+        $roster = $this->getActiveStaffRoster($filterSourceId, $filterUserId);
 
-        foreach ($rows as &$row) {
-            $row['total_stories']         = (int) $row['total_stories'];
-            $row['db_views_total']        = (int) $row['db_views_total'];
-            $row['ga_views_total']        = (int) $row['ga_views_total'];
-            $row['combined_views_total']   = (int) $row['combined_views_total'];
-            $row['total_views']           = $row['combined_views_total']; // alias for compatibility
-            $row['min_views']             = (int) $row['min_views'];
-            $row['max_views']             = (int) $row['max_views'];
-            $row['avg_views']             = (float) $row['avg_views'];
+        $rows = [];
+        $totalStoriesSum   = 0;
+        $totalDbViewsSum   = 0;
+        $totalGaViewsSum   = 0;
+        $totalViewsSum     = 0;
+        $overallMinViews   = null;
+        $overallMaxViews   = 0;
+        $totalWsCountSum   = 0;
+        $totalWsDbViewsSum = 0;
+        $totalWsGaViewsSum = 0;
+        $totalWsViewsSum   = 0;
+        $overallWsMinViews = null;
+        $overallWsMaxViews = 0;
+        $distinctUsers     = [];
+        $distinctSources   = [];
 
-            $totalStoriesSum += $row['total_stories'];
-            $totalDbViewsSum += $row['db_views_total'];
-            $totalGaViewsSum += $row['ga_views_total'];
-            $totalViewsSum   += $row['combined_views_total'];
+        foreach ($roster as $u) {
+            $uid = (int)$u['id'];
+            $st = $userStatsMap[$uid] ?? null;
+            $wst = $userWsStatsMap[$uid] ?? null;
 
-            if ($overallMinViews === null || $row['min_views'] < $overallMinViews) {
-                $overallMinViews = $row['min_views'];
-            }
-            if ($row['max_views'] > $overallMaxViews) {
-                $overallMaxViews = $row['max_views'];
-            }
+            $stories   = $st ? (int)$st['total_stories'] : 0;
+            $dbViews   = $st ? (int)$st['db_views_total'] : 0;
+            $gaViews   = $st ? (int)$st['ga_views_total'] : 0;
+            $combViews = $st ? (int)$st['combined_views_total'] : 0;
+            $minV      = $st ? (int)$st['min_views'] : 0;
+            $maxV      = $st ? (int)$st['max_views'] : 0;
+            $avgV      = $st ? (float)$st['avg_views'] : 0.0;
 
-            $distinctUsers[$row['user_id']] = true;
-            $distinctSources[$row['source_id']] = true;
+            $wsCount     = $wst ? (int)$wst['ws_count'] : 0;
+            $wsDbViews   = $wst ? (int)$wst['ws_db_views_total'] : 0;
+            $wsGaViews   = $wst ? (int)$wst['ws_ga_views_total'] : 0;
+            $wsCombViews = $wst ? (int)$wst['ws_combined_views_total'] : 0;
+            $wsMinV      = $wst ? (int)$wst['ws_min_views'] : 0;
+            $wsMaxV      = $wst ? (int)$wst['ws_max_views'] : 0;
 
-            // Attach daily breakdown for every date in range
-            $row['daily'] = [];
+            $rowDaily = [];
             foreach ($dates as $dStr => $dInfo) {
-                $key = "{$row['user_id']}_{$row['source_id']}_{$dStr}";
-                if (isset($dailyMap[$key])) {
-                    $row['daily'][$dStr] = $dailyMap[$key];
-                } else {
-                    $row['daily'][$dStr] = [
-                        'stories'     => 0,
-                        'db_views'    => 0,
-                        'ga_views'    => 0,
-                        'total_views' => 0,
-                        'min_views'   => 0,
-                        'max_views'   => 0,
-                    ];
+                $dKey = "{$uid}_{$dStr}";
+                $rowDaily[$dStr] = $dailyMap[$dKey] ?? [
+                    'stories'       => 0,
+                    'db_views'      => 0,
+                    'ga_views'      => 0,
+                    'total_views'   => 0,
+                    'min_views'     => 0,
+                    'max_views'     => 0,
+                    'ws_count'      => 0,
+                    'ws_db_views'   => 0,
+                    'ws_ga_views'   => 0,
+                    'ws_total_views'=> 0,
+                    'ws_min_views'  => 0,
+                    'ws_max_views'  => 0,
+                ];
+            }
+
+            $rows[] = [
+                'user_id'                  => $uid,
+                'user_name'                => $u['name'],
+                'user_email'               => $u['email'],
+                'source_id'                => $u['source_id'],
+                'source_name'              => ($groupBy === 'user_only') ? 'All Sources' : $u['source_name'],
+                'department'               => $u['department'],
+                'total_stories'            => $stories,
+                'db_views_total'           => $dbViews,
+                'ga_views_total'           => $gaViews,
+                'combined_views_total'     => $combViews,
+                'total_views'              => $combViews,
+                'min_views'                => $minV,
+                'max_views'                => $maxV,
+                'avg_views'                => $avgV,
+                'ws_count'                 => $wsCount,
+                'ws_db_views_total'        => $wsDbViews,
+                'ws_ga_views_total'        => $wsGaViews,
+                'ws_combined_views_total'  => $wsCombViews,
+                'ws_min_views'             => $wsMinV,
+                'ws_max_views'             => $wsMaxV,
+                'all_combined_views_total' => $combViews + $wsCombViews,
+                'daily'                    => $rowDaily,
+            ];
+
+            $totalStoriesSum   += $stories;
+            $totalDbViewsSum   += $dbViews;
+            $totalGaViewsSum   += $gaViews;
+            $totalViewsSum     += $combViews;
+            $totalWsCountSum   += $wsCount;
+            $totalWsDbViewsSum += $wsDbViews;
+            $totalWsGaViewsSum += $wsGaViews;
+            $totalWsViewsSum   += $wsCombViews;
+
+            if ($stories > 0) {
+                if ($overallMinViews === null || ($minV > 0 && $minV < $overallMinViews)) {
+                    $overallMinViews = $minV;
+                }
+                if ($maxV > $overallMaxViews) {
+                    $overallMaxViews = $maxV;
                 }
             }
+
+            if ($wsCount > 0) {
+                if ($overallWsMinViews === null || ($wsMinV > 0 && $wsMinV < $overallWsMinViews)) {
+                    $overallWsMinViews = $wsMinV;
+                }
+                if ($wsMaxV > $overallWsMaxViews) {
+                    $overallWsMaxViews = $wsMaxV;
+                }
+            }
+
+            $distinctUsers[$uid] = true;
+            $distinctSources[$u['source_id']] = true;
         }
-        unset($row);
 
-        // Custom Sequence Ordering: When sort_by is 'source_priority', 'source_asc', empty, or default
-        // Sort by Direct (in exact requested order) -> TV (in exact requested order) -> Reporter -> Others
+        // Sorting
         if ($sortBy === 'source_priority' || $sortBy === 'source_asc' || empty($sortBy) || $sortBy === 'default') {
-            $directMap = [];
-            foreach (self::DIRECT_USER_ORDER as $idx => $name) {
-                $directMap[strtolower(trim($name))] = $idx;
+            // Sort Reporter users among themselves by total_stories DESC, combined_views_total DESC, name ASC
+            $repIndices = [];
+            $repItems = [];
+            foreach ($rows as $i => $r) {
+                if ($r['source_name'] === 'Reporter') {
+                    $repIndices[] = $i;
+                    $repItems[] = $r;
+                }
             }
-
-            $tvMap = [];
-            foreach (self::TV_USER_ORDER as $idx => $name) {
-                $tvMap[strtolower(trim($name))] = $idx;
+            if (!empty($repItems)) {
+                usort($repItems, function($a, $b) {
+                    if ($b['total_stories'] !== $a['total_stories']) {
+                        return $b['total_stories'] <=> $a['total_stories'];
+                    }
+                    if ($b['combined_views_total'] !== $a['combined_views_total']) {
+                        return $b['combined_views_total'] <=> $a['combined_views_total'];
+                    }
+                    return strcasecmp($a['user_name'], $b['user_name']);
+                });
+                foreach ($repIndices as $k => $origIdx) {
+                    $rows[$origIdx] = $repItems[$k];
+                }
             }
-
-            usort($rows, function ($a, $b) use ($directMap, $tvMap) {
-                $pA = self::getSourcePriority($a['source_name'] ?? '');
-                $pB = self::getSourcePriority($b['source_name'] ?? '');
-                if ($pA !== $pB) {
-                    return $pA <=> $pB;
-                }
-
-                $uIdxA = self::getUserOrderIndex($a['user_name'] ?? '', $a['source_name'] ?? '', $directMap, $tvMap);
-                $uIdxB = self::getUserOrderIndex($b['user_name'] ?? '', $b['source_name'] ?? '', $directMap, $tvMap);
-                if ($uIdxA !== $uIdxB) {
-                    return $uIdxA <=> $uIdxB;
-                }
-
-                if ($b['total_stories'] !== $a['total_stories']) {
-                    return $b['total_stories'] <=> $a['total_stories'];
-                }
-
-                if ($b['combined_views_total'] !== $a['combined_views_total']) {
-                    return $b['combined_views_total'] <=> $a['combined_views_total'];
-                }
-
-                return strcasecmp($a['user_name'] ?? '', $b['user_name'] ?? '');
-            });
+        } elseif ($sortBy === 'stories_desc') {
+            usort($rows, fn($a, $b) => $b['total_stories'] <=> $a['total_stories']);
+        } elseif ($sortBy === 'stories_asc') {
+            usort($rows, fn($a, $b) => $a['total_stories'] <=> $b['total_stories']);
+        } elseif ($sortBy === 'views_desc') {
+            usort($rows, fn($a, $b) => $b['combined_views_total'] <=> $a['combined_views_total']);
+        } elseif ($sortBy === 'views_asc') {
+            usort($rows, fn($a, $b) => $a['combined_views_total'] <=> $b['combined_views_total']);
+        } elseif ($sortBy === 'db_views_desc') {
+            usort($rows, fn($a, $b) => $b['db_views_total'] <=> $a['db_views_total']);
+        } elseif ($sortBy === 'ga_views_desc') {
+            usort($rows, fn($a, $b) => $b['ga_views_total'] <=> $a['ga_views_total']);
+        } elseif ($sortBy === 'max_views_desc') {
+            usort($rows, fn($a, $b) => $b['max_views'] <=> $a['max_views']);
+        } elseif ($sortBy === 'min_views_asc') {
+            usort($rows, fn($a, $b) => $a['min_views'] <=> $b['min_views']);
+        } elseif ($sortBy === 'ws_views_desc') {
+            usort($rows, fn($a, $b) => $b['ws_combined_views_total'] <=> $a['ws_combined_views_total']);
+        } elseif ($sortBy === 'all_views_desc') {
+            usort($rows, fn($a, $b) => $b['all_combined_views_total'] <=> $a['all_combined_views_total']);
+        } elseif ($sortBy === 'user_asc') {
+            usort($rows, fn($a, $b) => strcasecmp($a['user_name'], $b['user_name']));
         }
 
         $summary = [
-            'total_rows'           => count($rows),
-            'distinct_users'       => count($distinctUsers),
-            'distinct_sources'     => count($distinctSources),
-            'total_stories'        => $totalStoriesSum,
-            'db_views_total'       => $totalDbViewsSum,
-            'ga_views_total'       => $totalGaViewsSum,
-            'combined_views_total' => $totalViewsSum,
-            'total_views'          => $totalViewsSum,
-            'overall_min_views'    => $overallMinViews ?? 0,
-            'overall_max_views'    => $overallMaxViews,
-            'overall_avg_views'    => $totalStoriesSum > 0 ? round($totalViewsSum / $totalStoriesSum, 1) : 0,
-            'ga_configured'        => $this->gaService->isConfigured(),
-            'ga_service_email'     => $this->gaService->getClientEmail(),
+            'total_rows'               => count($rows),
+            'distinct_users'           => count($distinctUsers),
+            'distinct_sources'         => count($distinctSources),
+            'total_stories'            => $totalStoriesSum,
+            'db_views_total'           => $totalDbViewsSum,
+            'ga_views_total'           => $totalGaViewsSum,
+            'combined_views_total'     => $totalViewsSum,
+            'total_views'              => $totalViewsSum,
+            'overall_min_views'        => $overallMinViews ?? 0,
+            'overall_max_views'        => $overallMaxViews,
+            'overall_avg_views'        => $totalStoriesSum > 0 ? round($totalViewsSum / $totalStoriesSum, 1) : 0,
+            'total_web_stories'        => $totalWsCountSum,
+            'ws_db_views_total'        => $totalWsDbViewsSum,
+            'ws_ga_views_total'        => $totalWsGaViewsSum,
+            'ws_combined_views_total'  => $totalWsViewsSum,
+            'ws_overall_min_views'     => $overallWsMinViews ?? 0,
+            'ws_overall_max_views'     => $overallWsMaxViews,
+            'all_combined_views_total' => $totalViewsSum + $totalWsViewsSum,
+            'ga_configured'            => $this->gaService->isConfigured(),
+            'ga_service_email'         => $this->gaService->getClientEmail(),
         ];
 
         return [
@@ -611,6 +923,58 @@ class ReportService
 
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
-        return $stmt->fetchAll();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Retrieve individual Web Stories for a user with DB + Google Analytics merged views
+     *
+     * @param int $userId
+     * @param string $startDate
+     * @param string $endDate
+     * @param string $dateField
+     * @param int $limit
+     * @return array<int, array<string, mixed>>
+     */
+    public function getUserWebStories(
+        int $userId,
+        string $startDate,
+        string $endDate,
+        string $dateField = 'published_at',
+        int $limit = 100
+    ): array {
+        $dateCol = $dateField === 'created_at' ? 'created_at' : 'published_at';
+        $this->gaService->ensureWebStoryGoogleViewsTable($this->pdo);
+
+        $wsSql = "
+            SELECT 
+                ws.id,
+                ws.title,
+                'web_story' as type,
+                ws.slug,
+                ws.published_at,
+                ws.created_at,
+                'Web Story' as source_name,
+                (COALESCE(cs.views_total, 0) + COALESCE(ws_gv.views, 0)) as views_count,
+                COALESCE(cs.views_total, 0) as our_views,
+                COALESCE(ws_gv.views, 0) as ga_views
+            FROM web_stories ws
+            LEFT JOIN content_stats cs ON cs.content_id = ws.id AND cs.content_type = 'web_story'
+            LEFT JOIN web_story_google_views ws_gv ON ws_gv.web_story_id = ws.id
+            WHERE ws.status = 'published'
+              AND ws.deleted_at IS NULL
+              AND ws.created_by = :user_id
+              AND ws.{$dateCol} >= :start_datetime
+              AND ws.{$dateCol} <= :end_datetime
+            ORDER BY views_count DESC
+            LIMIT {$limit}
+        ";
+        $wsStmt = $this->pdo->prepare($wsSql);
+        $wsStmt->execute([
+            ':user_id'        => $userId,
+            ':start_datetime' => $startDate . ' 00:00:00',
+            ':end_datetime'   => $endDate . ' 23:59:59',
+        ]);
+        return $wsStmt->fetchAll(PDO::FETCH_ASSOC);
     }
 }
