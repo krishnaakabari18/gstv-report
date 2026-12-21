@@ -149,7 +149,10 @@ class DailyReportService
         $sqlWs = "
             SELECT id, created_by, published_at
             FROM web_stories
-            WHERE published_at >= :from_utc AND published_at <= :until_utc
+            WHERE status = 'published'
+              AND deleted_at IS NULL
+              AND published_at >= :from_utc
+              AND published_at <= :until_utc
         ";
         $stmtWs = $this->pdo->prepare($sqlWs);
         $stmtWs->execute(['from_utc' => $fromUtc, 'until_utc' => $untilUtc]);

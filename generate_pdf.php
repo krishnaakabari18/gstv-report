@@ -15,10 +15,12 @@ require_once __DIR__ . '/ReportService.php';
 use Dompdf\Dompdf;
 use Dompdf\Options;
 
-// Extract filter parameters from GET request
+// Extract filter parameters from GET request (default: yesterday)
+$yesterday = date('Y-m-d', strtotime('-1 day'));
+
 $filters = [
-    'start_date' => $_GET['start_date'] ?? '2026-10-01',
-    'end_date'   => $_GET['end_date'] ?? date('Y-m-d'),
+    'start_date' => !empty($_GET['start_date']) ? $_GET['start_date'] : $yesterday,
+    'end_date'   => !empty($_GET['end_date'])   ? $_GET['end_date']   : $yesterday,
     'source_id'  => $_GET['source_id'] ?? 'all',
     'user_id'    => $_GET['user_id'] ?? 'all',
     'group_by'   => $_GET['group_by'] ?? 'user_source',

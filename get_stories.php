@@ -10,10 +10,11 @@ require_once __DIR__ . '/ReportService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
+$yesterday = date('Y-m-d', strtotime('-1 day'));
 $userId    = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;
 $sourceId  = $_GET['source_id'] ?? 'all';
-$startDate = $_GET['start_date'] ?? '2026-10-01';
-$endDate   = $_GET['end_date'] ?? date('Y-m-d');
+$startDate = !empty($_GET['start_date']) ? $_GET['start_date'] : $yesterday;
+$endDate   = !empty($_GET['end_date'])   ? $_GET['end_date']   : $yesterday;
 $dateField = $_GET['date_field'] ?? 'published_at';
 
 if ($userId <= 0) {
@@ -24,7 +25,7 @@ if ($userId <= 0) {
 
 try {
     $service = new ReportService();
-    $stories = $service->getTopStories($userId, $sourceId, $startDate, $endDate, $dateField, 50);
+    $stories = $service->getTopStories($userId, $sourceId, $startDate, $endDate, $dateField, 500);
     $webStories = $service->getUserWebStories($userId, $startDate, $endDate, $dateField, 100);
 
     echo json_encode([

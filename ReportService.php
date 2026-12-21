@@ -299,7 +299,7 @@ class ReportService
     }
 
     /**
-     * Get the earliest and latest article publication dates in the database
+     * Get the earliest and latest article publication dates in the database (IST)
      *
      * @return array{min_date: string, max_date: string}
      */
@@ -307,15 +307,81 @@ class ReportService
     {
         $stmt = $this->pdo->query("
             SELECT 
-                DATE(MIN(published_at)) as min_date,
-                DATE(MAX(published_at)) as max_date
+                DATE(CONVERT_TZ(MIN(COALESCE(first_published_at, published_at)), '+00:00', '+05:30')) as min_date,
+                DATE(CONVERT_TZ(MAX(COALESCE(first_published_at, published_at)), '+00:00', '+05:30')) as max_date
             FROM articles 
-            WHERE status = 'published' AND published_at IS NOT NULL
+            WHERE status = 'published' AND COALESCE(first_published_at, published_at) IS NOT NULL
         ");
         $row = $stmt->fetch();
         return [
             'min_date' => $row['min_date'] ?? '2024-03-20',
             'max_date' => $row['max_date'] ?? date('Y-m-d'),
+        ];
+    }
+
+    /**
+     * SQL expression resolving an article's attributed staff user ID (matches DailyReportService):
+     * primary linked author's staff_user_id, falling back to articles.created_by.
+     */
+    private function getEffectiveArticleUserSql(): string
+    {
+        return "COALESCE(
+            NULLIF((
+                SELECT au.staff_user_id
+                FROM article_authors aa
+                JOIN authors au ON au.id = aa.author_id
+                WHERE aa.article_id = a.id AND au.staff_user_id IS NOT NULL
+                ORDER BY aa.position ASC
+                LIMIT 1
+            ), 0),
+            a.created_by
+        )";
+    }
+
+    /**
+     * Convert IST local YYYY-MM-DD start/end dates into UTC datetime bounds.
+     *
+     * @return array{from_utc: string, until_utc: string}
+     */
+    private function getUtcDateBounds(string $startDate, string $endDate): array
+    {
+        $tzIst = new DateTimeZone('Asia/Kolkata');
+        $tzUtc = new DateTimeZone('UTC');
+
+        $startLocal = new DateTimeImmutable($startDate . ' 00:00:00', $tzIst);
+        $endLocal   = new DateTimeImmutable($endDate . ' 23:59:59', $tzIst);
+
+        return [
+            'from_utc'  => $startLocal->setTimezone($tzUtc)->format('Y-m-d H:i:s'),
+            'until_utc' => $endLocal->setTimezone($tzUtc)->format('Y-m-d H:i:s'),
+        ];
+    }
+
+    /**
+     * Build article date column, IST date grouping expression, and query bounds.
+     * Note: articles.published_at / first_published_at are stored in UTC, while articles.created_at is stored in IST.
+     *
+     * @return array{date_expr: string, ist_date_expr: string, start_dt: string, end_dt: string}
+     */
+    private function getArticleDateConfig(string $dateField, string $startDate, string $endDate): array
+    {
+        if ($dateField === 'created_at') {
+            return [
+                'date_expr'     => 'a.created_at',
+                'ist_date_expr' => 'DATE(a.created_at)',
+                'start_dt'      => $startDate . ' 00:00:00',
+                'end_dt'        => $endDate . ' 23:59:59',
+            ];
+        }
+
+        $utcBounds = $this->getUtcDateBounds($startDate, $endDate);
+        $dateExpr = 'COALESCE(a.first_published_at, a.published_at)';
+
+        return [
+            'date_expr'     => $dateExpr,
+            'ist_date_expr' => "DATE(CONVERT_TZ({$dateExpr}, '+00:00', '+05:30'))",
+            'start_dt'      => $utcBounds['from_utc'],
+            'end_dt'        => $utcBounds['until_utc'],
         ];
     }
 
@@ -341,9 +407,10 @@ class ReportService
      */
     public function getReportData(array $filters): array
     {
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
         $dateField = ($filters['date_field'] ?? 'published_at') === 'created_at' ? 'created_at' : 'published_at';
-        $startDate = !empty($filters['start_date']) ? $filters['start_date'] : '2026-10-01';
-        $endDate   = !empty($filters['end_date'])   ? $filters['end_date']   : date('Y-m-d');
+        $startDate = !empty($filters['start_date']) ? $filters['start_date'] : $yesterday;
+        $endDate   = !empty($filters['end_date'])   ? $filters['end_date']   : $yesterday;
         $sourceId  = $filters['source_id'] ?? 'all';
         $userId    = $filters['user_id'] ?? 'all';
         $groupBy   = ($filters['group_by'] ?? 'user_source') === 'user_only' ? 'user_only' : 'user_source';
@@ -369,15 +436,20 @@ class ReportService
             $current->modify('+1 day');
         }
 
+        $articleDateCfg = $this->getArticleDateConfig($dateField, $startDate, $endDate);
+        $articleDateExpr = $articleDateCfg['date_expr'];
+        $articleIstDateExpr = $articleDateCfg['ist_date_expr'];
+        $effectiveUserExpr = $this->getEffectiveArticleUserSql();
+
         $where = ["a.status = 'published'"];
         $params = [];
 
-        // Date range condition
-        $where[] = "a.{$dateField} >= :start_datetime";
-        $params[':start_datetime'] = $startDate . ' 00:00:00';
+        // Date range condition (IST day bounds converted to UTC for publish dates)
+        $where[] = "{$articleDateExpr} >= :start_datetime";
+        $params[':start_datetime'] = $articleDateCfg['start_dt'];
 
-        $where[] = "a.{$dateField} <= :end_datetime";
-        $params[':end_datetime'] = $endDate . ' 23:59:59';
+        $where[] = "{$articleDateExpr} <= :end_datetime";
+        $params[':end_datetime'] = $articleDateCfg['end_dt'];
 
         // Filter IDs
         $filterSourceId = ($sourceId !== 'all' && $sourceId !== '' && is_numeric($sourceId)) ? (int)$sourceId : null;
@@ -386,25 +458,27 @@ class ReportService
         if ($filterSourceId !== null) {
             $where[] = "a.source_id = :source_id";
             $params[':source_id'] = $filterSourceId;
+        } elseif ($sourceId === 'unassigned' || $sourceId === 'null' || $sourceId === '0') {
+            $where[] = "a.source_id IS NULL";
         }
 
         if ($filterUserId !== null) {
-            $where[] = "a.created_by = :user_id";
             $params[':user_id'] = $filterUserId;
         }
 
         $whereSql = implode(' AND ', $where);
+        $havingUserSql = ($filterUserId !== null) ? 'HAVING user_id = :user_id' : '';
 
         // View calculation expressions:
         $dbViewSql = "COALESCE(cs.views_total, 0)";
         $gaViewSql = "COALESCE(agv.views, 0)";
         $combinedViewSql = "({$dbViewSql} + {$gaViewSql})";
 
-        // 1. Overall Summary Query (grouped by created_by)
+        // 1. Overall Summary Query (grouped by attributed staff user ID)
         $sql = "
             SELECT 
-                a.created_by AS user_id,
-                COUNT(a.id) AS total_stories,
+                {$effectiveUserExpr} AS user_id,
+                COUNT(DISTINCT a.id) AS total_stories,
                 COALESCE(SUM({$dbViewSql}), 0) AS db_views_total,
                 COALESCE(SUM({$gaViewSql}), 0) AS ga_views_total,
                 COALESCE(SUM({$combinedViewSql}), 0) AS combined_views_total,
@@ -416,7 +490,8 @@ class ReportService
                 AND cs.content_type = (CASE WHEN a.type IN ('video','short','bulletin') THEN 'video' ELSE 'article' END)
             LEFT JOIN article_google_views agv ON agv.article_id = a.id
             WHERE {$whereSql}
-            GROUP BY a.created_by
+            GROUP BY user_id
+            {$havingUserSql}
         ";
 
         $stmt = $this->pdo->prepare($sql);
@@ -446,11 +521,12 @@ class ReportService
             // Gracefully fall back to 0 GA views if GA API is unavailable
         }
 
-        // 1c. Web Stories Summary Query (Direct DB content_stats + GA4 web_story_google_views)
+        // 1c. Web Stories Summary Query (Direct DB content_stats + GA4 web_story_google_views; timestamps stored in UTC)
+        $wsUtcBounds = $this->getUtcDateBounds($startDate, $endDate);
         $wsWhere = ["ws.status = 'published'", "ws.deleted_at IS NULL"];
         $wsParams = [
-            ':start_datetime' => $startDate . ' 00:00:00',
-            ':end_datetime'   => $endDate . ' 23:59:59',
+            ':start_datetime' => $wsUtcBounds['from_utc'],
+            ':end_datetime'   => $wsUtcBounds['until_utc'],
         ];
         $wsWhere[] = "ws.{$dateField} >= :start_datetime";
         $wsWhere[] = "ws.{$dateField} <= :end_datetime";
@@ -467,7 +543,7 @@ class ReportService
         $wsSql = "
             SELECT 
                 ws.created_by AS user_id,
-                COUNT(ws.id) AS ws_count,
+                COUNT(DISTINCT ws.id) AS ws_count,
                 COALESCE(SUM({$wsDbViewSql}), 0) AS ws_db_views_total,
                 COALESCE(SUM({$wsGaViewSql}), 0) AS ws_ga_views_total,
                 COALESCE(SUM({$wsCombinedSql}), 0) AS ws_combined_views_total,
@@ -488,12 +564,12 @@ class ReportService
             $userWsStatsMap[(int)$wsr['user_id']] = $wsr;
         }
 
-        // 2. Daily Breakdown Query (combining DB + GA views per day per user)
+        // 2. Daily Breakdown Query (combining DB + GA views per IST day per user)
         $dailySql = "
             SELECT 
-                a.created_by AS user_id,
-                DATE(a.{$dateField}) AS story_date,
-                COUNT(a.id) AS daily_stories,
+                {$effectiveUserExpr} AS user_id,
+                {$articleIstDateExpr} AS story_date,
+                COUNT(DISTINCT a.id) AS daily_stories,
                 COALESCE(SUM({$dbViewSql}), 0) AS daily_db_views,
                 COALESCE(SUM({$gaViewSql}), 0) AS daily_ga_views,
                 COALESCE(SUM({$combinedViewSql}), 0) AS daily_total_views,
@@ -504,7 +580,8 @@ class ReportService
                 AND cs.content_type = (CASE WHEN a.type IN ('video','short','bulletin') THEN 'video' ELSE 'article' END)
             LEFT JOIN article_google_views agv ON agv.article_id = a.id
             WHERE {$whereSql}
-            GROUP BY a.created_by, DATE(a.{$dateField})
+            GROUP BY user_id, story_date
+            {$havingUserSql}
         ";
 
         $dailyStmt = $this->pdo->prepare($dailySql);
@@ -571,12 +648,12 @@ class ReportService
             }
         }
 
-        // 2b. Daily Breakdown Query for Web Stories (combining DB + GA views per day per user)
+        // 2b. Daily Breakdown Query for Web Stories (combining DB + GA views per IST day per user)
         $wsDailySql = "
             SELECT 
                 ws.created_by AS user_id,
-                DATE(ws.{$dateField}) AS ws_date,
-                COUNT(ws.id) AS daily_ws_count,
+                DATE(CONVERT_TZ(ws.{$dateField}, '+00:00', '+05:30')) AS ws_date,
+                COUNT(DISTINCT ws.id) AS daily_ws_count,
                 COALESCE(SUM({$wsDbViewSql}), 0) AS daily_ws_db_views,
                 COALESCE(SUM({$wsGaViewSql}), 0) AS daily_ws_ga_views,
                 COALESCE(SUM({$wsCombinedSql}), 0) AS daily_ws_total_views,
@@ -586,7 +663,7 @@ class ReportService
             LEFT JOIN content_stats ws_cs ON ws_cs.content_id = ws.id AND ws_cs.content_type = 'web_story'
             LEFT JOIN web_story_google_views ws_gv ON ws_gv.web_story_id = ws.id
             WHERE {$wsWhereSql}
-            GROUP BY ws.created_by, DATE(ws.{$dateField})
+            GROUP BY ws.created_by, ws_date
         ";
         $wsDailyStmt = $this->pdo->prepare($wsDailySql);
         $wsDailyStmt->execute($wsParams);
@@ -874,18 +951,19 @@ class ReportService
         int $limit = 25
     ): array {
         $viewCalc = "(COALESCE(cs.views_total, 0) + COALESCE(agv.views, 0))";
-        $dateCol = $dateField === 'created_at' ? 'created_at' : 'published_at';
+        $articleDateCfg = $this->getArticleDateConfig($dateField, $startDate, $endDate);
+        $articleDateExpr = $articleDateCfg['date_expr'];
+        $effectiveUserExpr = $this->getEffectiveArticleUserSql();
 
         $where = [
             "a.status = 'published'",
-            "a.created_by = :user_id",
-            "a.{$dateCol} >= :start_datetime",
-            "a.{$dateCol} <= :end_datetime"
+            "{$articleDateExpr} >= :start_datetime",
+            "{$articleDateExpr} <= :end_datetime"
         ];
         $params = [
             ':user_id'        => $userId,
-            ':start_datetime' => $startDate . ' 00:00:00',
-            ':end_datetime'   => $endDate . ' 23:59:59',
+            ':start_datetime' => $articleDateCfg['start_dt'],
+            ':end_datetime'   => $articleDateCfg['end_dt'],
         ];
 
         if ($sourceId !== 'all' && $sourceId !== '') {
@@ -898,6 +976,7 @@ class ReportService
         }
 
         $whereSql = implode(' AND ', $where);
+        $istPubSelect = "CONVERT_TZ(COALESCE(a.first_published_at, a.published_at), '+00:00', '+05:30') as published_at";
 
         $sql = "
             SELECT 
@@ -905,18 +984,20 @@ class ReportService
                 a.title,
                 a.type,
                 a.slug,
-                a.published_at,
+                {$istPubSelect},
                 a.created_at,
                 COALESCE(ns.name, 'Unassigned / Direct') as source_name,
                 {$viewCalc} as views_count,
                 COALESCE(cs.views_total, 0) as our_views,
-                COALESCE(agv.views, 0) as ga_views
+                COALESCE(agv.views, 0) as ga_views,
+                {$effectiveUserExpr} as eff_user_id
             FROM articles a
             LEFT JOIN news_sources ns ON a.source_id = ns.id
             LEFT JOIN content_stats cs ON cs.content_id = a.id 
                 AND cs.content_type = (CASE WHEN a.type IN ('video','short','bulletin') THEN 'video' ELSE 'article' END)
             LEFT JOIN article_google_views agv ON agv.article_id = a.id
             WHERE {$whereSql}
+            HAVING eff_user_id = :user_id
             ORDER BY views_count DESC
             LIMIT {$limit}
         ";
@@ -944,6 +1025,7 @@ class ReportService
         int $limit = 100
     ): array {
         $dateCol = $dateField === 'created_at' ? 'created_at' : 'published_at';
+        $wsUtcBounds = $this->getUtcDateBounds($startDate, $endDate);
         $this->gaService->ensureWebStoryGoogleViewsTable($this->pdo);
 
         $wsSql = "
@@ -952,8 +1034,8 @@ class ReportService
                 ws.title,
                 'web_story' as type,
                 ws.slug,
-                ws.published_at,
-                ws.created_at,
+                CONVERT_TZ(ws.published_at, '+00:00', '+05:30') as published_at,
+                CONVERT_TZ(ws.created_at, '+00:00', '+05:30') as created_at,
                 'Web Story' as source_name,
                 (COALESCE(cs.views_total, 0) + COALESCE(ws_gv.views, 0)) as views_count,
                 COALESCE(cs.views_total, 0) as our_views,
@@ -972,8 +1054,8 @@ class ReportService
         $wsStmt = $this->pdo->prepare($wsSql);
         $wsStmt->execute([
             ':user_id'        => $userId,
-            ':start_datetime' => $startDate . ' 00:00:00',
-            ':end_datetime'   => $endDate . ' 23:59:59',
+            ':start_datetime' => $wsUtcBounds['from_utc'],
+            ':end_datetime'   => $wsUtcBounds['until_utc'],
         ]);
         return $wsStmt->fetchAll(PDO::FETCH_ASSOC);
     }

@@ -11,12 +11,12 @@ require_once __DIR__ . '/ReportService.php';
 
 $service = new ReportService();
 
-// Retrieve filters from GET request with intelligent defaults
-$bounds = $service->getDateBounds();
+// Retrieve filters from GET request with intelligent defaults (default: yesterday)
+$yesterday = date('Y-m-d', strtotime('-1 day'));
 
 $filters = [
-    'start_date' => $_GET['start_date'] ?? '2026-10-01',
-    'end_date'   => $_GET['end_date'] ?? ($bounds['max_date'] ?: date('Y-m-d')),
+    'start_date' => !empty($_GET['start_date']) ? $_GET['start_date'] : $yesterday,
+    'end_date'   => !empty($_GET['end_date'])   ? $_GET['end_date']   : $yesterday,
     'source_id'  => $_GET['source_id'] ?? 'all',
     'user_id'    => $_GET['user_id'] ?? 'all',
     'group_by'   => $_GET['group_by'] ?? 'user_source',
@@ -948,9 +948,10 @@ $csvUrl      = 'export_csv.php?' . $queryString;
             `;
             modal.classList.remove('hidden');
 
+            const activeSourceFilter = document.getElementById('source_id')?.value || 'all';
             const params = new URLSearchParams({
                 user_id: userId,
-                source_id: sourceId,
+                source_id: activeSourceFilter,
                 start_date: document.getElementById('start_date').value,
                 end_date: document.getElementById('end_date').value,
             });
